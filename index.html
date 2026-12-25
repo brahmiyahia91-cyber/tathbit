@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src https://everyayah.com blob:; connect-src 'self' https://everyayah.com">
-<meta name="theme-color" content="#0f5c4a">
+<meta name="theme-color" content="#f7f1ea">
 <meta name="description" content="تَثْبيت: تطبيق مجاني لحفظ القرآن الكريم بالتكرار، بروايتي حفص وورش، بلا إعلانات ولا تتبع.">
 <title>تَثْبيت — حفظ القرآن بالتكرار</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,84 +13,126 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>تَثْبيت</h1>
-  <p>احفظ بالتكرار، وراجِع قبل أن تنسى</p>
-</header>
+<svg xmlns="http://www.w3.org/2000/svg" hidden>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <!-- في الواجهة العربية: السابق يشير إلى اليمين، والتالي إلى اليسار -->
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zM20 5v14l-10-7z" transform="matrix(-1 0 0 1 26 0)"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zM20 5v14l-10-7z"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.3-1.1-1.5-1.1-2.6 0-.8.7-1.4 1.6-1.4H17a4 4 0 0 0 4-4C21 6.7 17 3 12 3zM7 13a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></symbol>
+</svg>
 
-<main>
-  <section class="card" aria-label="اختيار المقطع">
-    <div class="segmented" role="radiogroup" aria-label="الرواية">
-      <label><input type="radio" name="riwaya" value="hafs"><span>حفص عن عاصم</span></label>
-      <label><input type="radio" name="riwaya" value="warsh"><span>ورش عن نافع</span></label>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon.svg" alt="" width="48" height="48">
+      <div><h1>تَثْبيت</h1><p>احفظ بالتكرار، وراجِع قبل أن تنسى</p></div>
     </div>
-    <div class="grid">
-      <label class="wide">السورة<select id="surah"></select></label>
-      <label>من الآية<select id="from"></select></label>
-      <label>إلى الآية<select id="to"></select></label>
-      <label class="wide">القارئ<select id="reciter"></select></label>
-    </div>
-    <details>
-      <summary>إعدادات التكرار والعرض</summary>
-      <div class="grid">
-        <label>تكرار كل آية<select id="each"></select></label>
-        <label>تكرار المقطع<select id="rounds"></select></label>
-        <label>وقفة للترديد<select id="gap">
-          <option value="0">بدون</option><option value="1">بقدر الآية</option>
-          <option value="1.5">مرة ونصف</option><option value="2">ضعف الآية</option>
-        </select></label>
-        <label>السرعة<select id="speed">
-          <option value="0.75">0.75×</option><option value="0.9">0.9×</option><option value="1">1×</option>
-          <option value="1.15">1.15×</option><option value="1.3">1.3×</option>
-        </select></label>
-        <label>حجم الخط<input id="size" type="range" min="22" max="48" step="2"></label>
+    <button id="themeBtn" type="button" class="btn ghost icon" aria-label="تغيير الألوان"><svg><use href="#i-palette"/></svg></button>
+  </header>
+
+  <nav class="tabs" aria-label="الأقسام">
+    <button type="button" data-tab="memorize" aria-current="page">الحفظ</button>
+    <button type="button" data-tab="review">المراجعة <span id="dueCount" class="badge" hidden></span></button>
+    <button type="button" data-tab="settings">الإعدادات</button>
+    <button type="button" data-tab="about">حول</button>
+  </nav>
+
+  <main>
+    <section id="tab-memorize">
+      <div class="panel">
+        <div class="segmented" role="radiogroup" aria-label="الرواية">
+          <label><input type="radio" name="riwaya" value="hafs"><span>حفص عن عاصم</span></label>
+          <label><input type="radio" name="riwaya" value="warsh"><span>ورش عن نافع</span></label>
+        </div>
+        <div class="fields">
+          <label class="wide">السورة<select id="surah"></select></label>
+          <label>من الآية<select id="from"></select></label>
+          <label>إلى الآية<select id="to"></select></label>
+          <label class="wide">القارئ<select id="reciter"></select></label>
+        </div>
+      </div>
+
+      <div class="segmented" role="radiogroup" aria-label="طريقة العرض">
+        <label><input type="radio" name="view" value="full"><span>النص كاملاً</span></label>
+        <label><input type="radio" name="view" value="first"><span>أول كلمة</span></label>
+        <label><input type="radio" name="view" value="hidden"><span>تسميع</span></label>
+      </div>
+      <p id="hint" class="hint" hidden>اضغط على الآية لإظهارها أو إخفائها.</p>
+      <div class="panel mushaf"><ol id="ayat"></ol></div>
+      <button id="memorized" type="button" class="btn primary block">حفظتُ هذا المقطع — ذكِّرني بمراجعته</button>
+    </section>
+
+    <section id="tab-review" hidden>
+      <div class="summary">
+        <div class="sum hl"><span>مستحقة اليوم</span><b id="sumDue">0</b></div>
+        <div class="sum"><span>كل المقاطع</span><b id="sumAll">0</b></div>
+        <div class="sum"><span>راسخة (30 يوماً فأكثر)</span><b id="sumSolid">0</b></div>
+      </div>
+      <ul id="reviews"></ul>
+      <div class="row">
+        <button id="export" type="button" class="btn ghost">تصدير نسخة احتياطية</button>
+        <label class="btn ghost">استيراد<input id="import" type="file" accept="application/json" hidden></label>
+      </div>
+    </section>
+
+    <section id="tab-settings" hidden>
+      <div class="panel">
+        <h2>التكرار</h2>
+        <div class="fields">
+          <label>تكرار كل آية<select id="each"></select></label>
+          <label>تكرار المقطع<select id="rounds"></select></label>
+          <label>وقفة للترديد<select id="gap">
+            <option value="0">بدون</option><option value="1">بقدر الآية</option>
+            <option value="1.5">مرة ونصف</option><option value="2">ضعف الآية</option>
+          </select></label>
+          <label>السرعة<select id="speed">
+            <option value="0.75">0.75×</option><option value="0.9">0.9×</option><option value="1">1×</option>
+            <option value="1.15">1.15×</option><option value="1.3">1.3×</option>
+          </select></label>
+        </div>
         <label class="check"><input id="cumulative" type="checkbox">الربط التراكمي بين الآيات</label>
       </div>
-      <p class="hint">حفظ الصوت للاستماع دون إنترنت:</p>
-      <div class="row">
-        <button id="offline" type="button" class="ghost" data-download>المقطع</button>
-        <button id="offlineSurah" type="button" class="ghost" data-download>السورة</button>
-        <button id="offlineAll" type="button" class="ghost" data-download>المصحف كاملاً</button>
+      <div class="panel">
+        <h2>المظهر</h2>
+        <div class="themes" id="themes"></div>
+        <label class="size">حجم خط المصحف<input id="size" type="range" min="22" max="48" step="2"></label>
       </div>
-      <p id="progress" class="hint" role="status"></p>
-      <button id="cancel" type="button" class="ghost" hidden>إيقاف التنزيل</button>
-    </details>
-  </section>
+      <div class="panel">
+        <h2>الاستماع دون إنترنت</h2>
+        <p class="hint">يُحفظ صوت القارئ المختار على جهازك.</p>
+        <div class="row">
+          <button id="offline" type="button" class="btn ghost" data-download>المقطع</button>
+          <button id="offlineSurah" type="button" class="btn ghost" data-download>السورة</button>
+          <button id="offlineAll" type="button" class="btn ghost" data-download>المصحف كاملاً</button>
+        </div>
+        <p id="progress" class="hint" role="status"></p>
+        <button id="cancel" type="button" class="btn danger block" hidden>إيقاف التنزيل</button>
+      </div>
+    </section>
 
-  <section aria-label="النص">
-    <div class="segmented small" role="radiogroup" aria-label="طريقة العرض">
-      <label><input type="radio" name="view" value="full"><span>النص كاملاً</span></label>
-      <label><input type="radio" name="view" value="first"><span>أول كلمة</span></label>
-      <label><input type="radio" name="view" value="hidden"><span>تسميع</span></label>
-    </div>
-    <p id="hint" class="hint" hidden>اضغط على الآية لإظهارها أو إخفائها.</p>
-    <ol id="ayat"></ol>
-    <button id="memorized" type="button" class="primary">حفظتُ هذا المقطع — ذكِّرني بمراجعته</button>
-  </section>
+    <section id="tab-about" hidden>
+      <div class="panel about">
+        <h2>صدقة جارية</h2>
+        <p>تطبيق مجاني بلا إعلانات ولا تتبع ولا حسابات، وبياناتك تبقى على جهازك.</p>
+        <p>نص المصحف وخطوطه: مجمع الملك فهد لطباعة المصحف الشريف.<br>التلاوات: everyayah.com.<br>خط الواجهة: Cairo (رخصة OFL).</p>
+        <p>لا يغني التطبيق عن التلقي من معلم متقن. إن رأيت خطأً في نص أو صوت فأبلغ عنه.</p>
+      </div>
+    </section>
+  </main>
+</div>
 
-  <section class="card" aria-label="المراجعة">
-    <h2>مراجعاتي <span id="dueCount" class="badge" hidden></span></h2>
-    <ul id="reviews"></ul>
-    <div class="row">
-      <button id="export" type="button" class="ghost">تصدير نسخة احتياطية</button>
-      <label class="ghost button">استيراد<input id="import" type="file" accept="application/json" hidden></label>
-    </div>
-  </section>
-
-  <footer>
-    <p>صدقة جارية. مجاني بلا إعلانات ولا تتبع، وبياناتك تبقى على جهازك.</p>
-    <p>نص المصحف وخطوطه: مجمع الملك فهد لطباعة المصحف الشريف. التلاوات: everyayah.com.</p>
-    <p>لا يغني التطبيق عن التلقي من معلم متقن. إن رأيت خطأً في نص أو صوت فأبلغ عنه.</p>
-  </footer>
-</main>
+<div id="toast" class="toast" role="status" hidden></div>
 
 <div class="player">
+  <div class="bar"><i id="bar"></i></div>
   <p id="status" role="status">اختر المقطع ثم اضغط تشغيل</p>
-  <div class="row">
-    <button id="prev" type="button" aria-label="الآية السابقة">السابق</button>
-    <button id="play" type="button" class="primary">تشغيل</button>
-    <button id="next" type="button" aria-label="الآية التالية">التالي</button>
-    <button id="stop" type="button">إيقاف</button>
+  <div class="controls">
+    <button id="prev" type="button" class="round" aria-label="الآية السابقة"><svg><use href="#i-prev"/></svg></button>
+    <button id="play" type="button" class="round main" aria-label="تشغيل"><svg><use href="#i-play"/></svg></button>
+    <button id="next" type="button" class="round" aria-label="الآية التالية"><svg><use href="#i-next"/></svg></button>
+    <button id="stop" type="button" class="round" aria-label="إيقاف"><svg><use href="#i-stop"/></svg></button>
   </div>
 </div>
 <script type="module" src="app.js"></script>

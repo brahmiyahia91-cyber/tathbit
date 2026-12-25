@@ -1,8 +1,8 @@
 // يخزّن هيكل التطبيق والمصحف والخطوط ليعمل دون إنترنت. غيّر رقم الإصدار عند كل تحديث.
-const SHELL = 'tathbit-shell-v2';
+const SHELL = 'tathbit-shell-v3';
 const FILES = [
   './', 'index.html', 'style.css', 'app.js', 'core.js', 'manifest.webmanifest',
-  'data/hafs.json', 'data/warsh.json', 'data/warsh-kufi.json', 'fonts/hafs.woff2', 'fonts/warsh.woff2',
+  'data/hafs.json', 'data/warsh.json', 'data/warsh-kufi.json', 'fonts/hafs.woff2', 'fonts/warsh.woff2', 'fonts/cairo-arabic.woff2', 'fonts/cairo-latin.woff2',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

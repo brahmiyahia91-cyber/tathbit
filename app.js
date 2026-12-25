@@ -14,7 +14,7 @@ function save(key, value) {
 
 const settings = {
   riwaya: 'hafs', surah: 1, from: 1, to: 7, reciters: {}, each: 3, rounds: 3, gap: 1,
-  speed: 1, size: 30, cumulative: true, view: 'full', ...load('tathbit.settings', {}),
+  speed: 1, size: 30, cumulative: true, view: 'full', theme: '', ...load('tathbit.settings', {}),
 };
 if (!RIWAYAT[settings.riwaya]) settings.riwaya = 'hafs';
 let reviews = load('tathbit.reviews', []).filter(isValidItem);
@@ -51,10 +51,20 @@ audio.preload = 'auto';
 const player = { units: [], plan: [], pos: 0, part: 0, state: 'idle', timer: 0, run: 0, blob: null, lock: null };
 
 function setStatus(msg) { $('status').textContent = msg; }
+// إشعار عابر للرسائل التي تظهر خارج تبويب الحفظ أيضاً
+let toastTimer = 0;
+function toast(msg) {
+  $('toast').textContent = msg;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3500);
+}
+const progress = (ratio) => { $('bar').style.width = `${Math.round(ratio * 100)}%`; };
 
 function setState(state) {
   player.state = state;
-  $('play').textContent = state === 'playing' ? 'إيقاف مؤقت' : state === 'paused' ? 'متابعة' : 'تشغيل';
+  $('play').setAttribute('aria-label', state === 'playing' ? 'إيقاف مؤقت' : state === 'paused' ? 'متابعة' : 'تشغيل');
+  $('play').querySelector('use').setAttribute('href', state === 'playing' ? '#i-pause' : '#i-play');
   if (state === 'playing') navigator.wakeLock?.request('screen').then((l) => { player.lock = l; }).catch(() => {});
   else { player.lock?.release().catch(() => {}); player.lock = null; }
 }
@@ -71,6 +81,7 @@ function stop(message) {
   player.part = 0;
   setState('idle');
   highlight(null);
+  progress(0);
   setStatus(message ?? 'اختر المقطع ثم اضغط تشغيل');
 }
 
@@ -98,13 +109,14 @@ async function playCurrent() {
   catch (e) {
     if (run !== player.run) return;
     setState('paused');
-    setStatus(e.name === 'NotAllowedError' ? 'اضغط «متابعة» لبدء الصوت' : 'تعذّر تحميل الصوت، تحقق من الاتصال ثم اضغط «متابعة»');
+    setStatus(e.name === 'NotAllowedError' ? 'اضغط زر التشغيل لبدء الصوت' : 'تعذّر تحميل الصوت، تحقق من الاتصال ثم اضغط زر التشغيل');
   }
 }
 
 function describe(step, unit) {
   const label = { ayah: `تكرار ${step.rep} من ${step.of}`, link: 'ربط', all: `المقطع كاملاً ${step.rep} من ${step.of}` }[step.phase];
-  setStatus(`الآية ${unit.ayas.join(' و')} — ${label} — ${Math.round((player.pos / player.plan.length) * 100)}٪`);
+  setStatus(`الآية ${unit.ayas.join(' و')} — ${label}`);
+  progress(player.pos / player.plan.length);
 }
 
 let unitSeconds = 0;
@@ -128,7 +140,7 @@ audio.addEventListener('error', () => {
   if (player.state !== 'playing') return;
   halt();
   setState('paused');
-  setStatus('تعذّر تحميل الصوت، تحقق من الاتصال ثم اضغط «متابعة»');
+  setStatus('تعذّر تحميل الصوت، تحقق من الاتصال ثم اضغط زر التشغيل');
 });
 
 function preparePlan() {
@@ -202,7 +214,8 @@ async function render() {
   options($('from'), range(1, ayat.length), settings.from);
   options($('to'), range(settings.from, ayat.length), settings.to);
   options($('reciter'), RIWAYAT[settings.riwaya].reciters, reciter());
-  document.body.className = settings.riwaya;
+  document.body.classList.toggle('hafs', settings.riwaya === 'hafs');
+  document.body.classList.toggle('warsh', settings.riwaya === 'warsh');
   document.documentElement.style.setProperty('--size', settings.size + 'px');
 
   $('ayat').replaceChildren(...range(settings.from, settings.to).map(([n]) => {
@@ -234,9 +247,13 @@ async function renderReviews() {
   const names = reviews.length ? (await getText('hafs')).map((s) => s.name) : [];
   const due = reviews.filter((r) => r.due <= now).length;
   $('dueCount').hidden = !due;
-  $('dueCount').textContent = `${due} اليوم`;
+  $('dueCount').textContent = due;
+  $('sumDue').textContent = due;
+  $('sumAll').textContent = reviews.length;
+  $('sumSolid').textContent = reviews.filter((r) => INTERVALS[r.step] >= 30).length;
   if (!reviews.length) {
     const li = document.createElement('li');
+    li.className = 'empty';
     li.textContent = 'لا مراجعات بعد. بعد حفظ مقطع اضغط «حفظتُ هذا المقطع».';
     $('reviews').replaceChildren(li);
     return;
@@ -251,9 +268,10 @@ async function renderReviews() {
     meta.textContent = `${RIWAYAT[item.riwaya].label} · ${isDue ? 'حان وقت مراجعته' : 'المراجعة ' + item.due}`;
     const row = document.createElement('div');
     row.className = 'row';
-    const button = (label, fn) => {
+    const button = (label, fn, style = 'ghost') => {
       const b = document.createElement('button');
       b.type = 'button';
+      b.className = `btn ${style}`;
       b.textContent = label;
       b.addEventListener('click', fn);
       row.append(b);
@@ -265,8 +283,8 @@ async function renderReviews() {
     button('راجِع', () => {
       Object.assign(settings, { riwaya: item.riwaya, surah: item.surah, from: item.from, to: item.to, view: 'hidden' });
       render();
-      scrollTo({ top: 0, behavior: 'smooth' });
-    });
+      showTab('memorize');
+    }, 'primary');
     if (isDue) {
       button('أتقنتُه', () => grade(true));
       button('يحتاج تثبيتاً', () => grade(false));
@@ -275,8 +293,16 @@ async function renderReviews() {
       if (!confirm(`حذف مراجعة ${title.textContent}؟`)) return;
       reviews.splice(reviews.indexOf(item), 1);
       persistReviews();
-    });
-    li.append(title, meta, row);
+    }, 'danger');
+    const top = document.createElement('div');
+    top.className = 'top';
+    const avatar = document.createElement('span');
+    avatar.className = 'avatar';
+    avatar.textContent = item.surah;
+    const info = document.createElement('div');
+    info.append(title, meta);
+    top.append(avatar, info);
+    li.append(top, row);
     return li;
   }));
 }
@@ -287,10 +313,10 @@ const same = (a, b) => ['riwaya', 'surah', 'from', 'to'].every((k) => a[k] === b
 
 $('memorized').addEventListener('click', () => {
   const item = { riwaya: settings.riwaya, surah: settings.surah, from: settings.from, to: settings.to, step: 0, due: addDays(today(), INTERVALS[0]) };
-  if (reviews.some((r) => same(r, item))) { setStatus('هذا المقطع في قائمة مراجعاتك'); return; }
+  if (reviews.some((r) => same(r, item))) { toast('هذا المقطع في قائمة مراجعاتك'); return; }
   reviews.push(item);
   persistReviews();
-  setStatus('أُضيف. موعد أول مراجعة غداً');
+  toast('أُضيف. موعد أول مراجعة غداً');
 });
 
 $('export').addEventListener('click', () => {
@@ -310,8 +336,8 @@ $('import').addEventListener('change', async (e) => {
     const added = items.filter((i) => !reviews.some((r) => same(r, i)));
     reviews.push(...added);
     persistReviews();
-    setStatus(`استُورد ${added.length} مقطعاً`);
-  } catch { setStatus('الملف غير صالح'); }
+    toast(`استُورد ${added.length} مقطعاً`);
+  } catch { toast('الملف غير صالح'); }
 });
 
 // ---------- دون إنترنت ----------
@@ -319,7 +345,7 @@ let downloading = null;
 
 // تنزيل قابل للإيقاف والاستئناف: ما حُفظ سابقاً لا يُنزَّل ثانية
 async function download(keys, what) {
-  if (!window.caches) { setStatus('متصفحك لا يدعم الحفظ دون إنترنت'); return; }
+  if (!window.caches) { toast('متصفحك لا يدعم الحفظ دون إنترنت'); return; }
   const id = reciter();
   const queue = keys.map((k) => audioUrl(id, k));
   const total = queue.length;
@@ -368,6 +394,48 @@ $('offlineAll').addEventListener('click', async () => {
   download(data.flatMap((s, i) => filesOf(i + 1, 1, s.ayat.length)), 'المصحف');
 });
 $('cancel').addEventListener('click', () => downloading?.abort());
+
+// ---------- التبويبات والمظهر ----------
+function showTab(name) {
+  for (const b of document.querySelectorAll('[data-tab]')) {
+    const on = b.dataset.tab === name;
+    $(`tab-${b.dataset.tab}`).hidden = !on;
+    if (on) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
+  // المشغّل يبقى ظاهراً ما دام الصوت يعمل
+  document.body.classList.toggle('no-player', name !== 'memorize' && player.state === 'idle');
+  scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => showTab(b.dataset.tab));
+
+const THEMES = [['brown', 'بني', '#8a5a34'], ['teal', 'زمردي', '#0d9488'], ['ocean', 'أزرق', '#2563eb'], ['sunset', 'برتقالي', '#ea580c'], ['night', 'ليلي', '#0b1220']];
+function applyTheme() {
+  if (!THEMES.some(([id]) => id === settings.theme)) {
+    settings.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'brown';
+  }
+  document.documentElement.dataset.theme = settings.theme;
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  for (const b of $('themes').children) b.setAttribute('aria-pressed', b.dataset.id === settings.theme);
+}
+function setTheme(id) { settings.theme = id; applyTheme(); save('tathbit.settings', settings); }
+$('themes').replaceChildren(...THEMES.map(([id, name, color]) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.dataset.id = id;
+  const dot = document.createElement('i');
+  dot.style.background = color;
+  b.append(dot, name);
+  b.addEventListener('click', () => setTheme(id));
+  return b;
+}));
+$('themeBtn').addEventListener('click', () => {
+  const i = THEMES.findIndex(([id]) => id === settings.theme);
+  const [id, name] = THEMES[(i + 1) % THEMES.length];
+  setTheme(id);
+  toast(`اللون: ${name}`);
+});
+applyTheme();
 
 // ---------- الأحداث ----------
 const update = (patch) => { Object.assign(settings, patch); render(); };
