@@ -15,7 +15,11 @@ export const RIWAYAT = {
   warsh: {
     label: 'ورش عن نافع',
     // لا يُضاف قارئ هنا قبل التحقق من أن ترقيم ملفاته مدني (6214) لا كوفي.
-    reciters: [['warsh/warsh_Abdul_Basit_128kbps', 'عبد الباسط عبد الصمد']],
+    // العنصر الثالث 'kufi': ملفاته مقطّعة على عدّ حفص، وتُربط عبر data/warsh-kufi.json
+    reciters: [
+      ['warsh/warsh_ibrahim_aldosary_128kbps', 'إبراهيم الدوسري', 'kufi'],
+      ['warsh/warsh_Abdul_Basit_128kbps', 'عبد الباسط عبد الصمد'],
+    ],
   },
 };
 
@@ -38,7 +42,23 @@ function unitFor(riwaya, surah, aya) {
   return { ayas, files: nums.map((n) => fileKey(surah, n)) };
 }
 
-export function unitsFor(riwaya, surah, from, to) {
+// map: ربط السورة من data/warsh-kufi.json للقرّاء المرقمين بعدّ حفص
+function mapped(map, surah, from, to) {
+  const units = [];
+  let start = 1;
+  for (const [end, first, last] of map) {
+    if (end >= from && start <= to) {
+      const ayas = Array.from({ length: end - start + 1 }, (_, i) => start + i);
+      const files = Array.from({ length: last - first + 1 }, (_, i) => fileKey(surah, first + i));
+      units.push({ ayas, files });
+    }
+    start = end + 1;
+  }
+  return units;
+}
+
+export function unitsFor(riwaya, surah, from, to, map) {
+  if (map) return mapped(map, surah, from, to);
   const units = [];
   for (let a = from; a <= to; a++) {
     const u = unitFor(riwaya, surah, a);

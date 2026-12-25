@@ -50,3 +50,16 @@ test('المراجعة المتباعدة', () => {
   assert.equal(reviewed({ ...item, step: 4 }, false, '2026-12-31').due, '2027-01-01');
   assert.ok(!isValidItem({ ...item, riwaya: 'toString' }));
 });
+
+test('ربط ورش بملفات مرقمة بعدّ حفص', () => {
+  const map = JSON.parse(readFileSync(new URL('../data/warsh-kufi.json', import.meta.url)));
+  const hafs = text('hafs');
+  text('warsh').forEach((s, i) => {
+    const units = unitsFor('warsh', i + 1, 1, s.ayat.length, map[i]);
+    assert.deepEqual(units.flatMap((u) => u.ayas), s.ayat.map((_, j) => j + 1));
+    // كل ملفات حفص للسورة مرة واحدة بالترتيب، إلا بسملة الفاتحة
+    const expected = hafs[i].ayat.map((_, j) => String(i + 1).padStart(3, '0') + String(j + 1).padStart(3, '0'));
+    assert.deepEqual(units.flatMap((u) => u.files), expected.slice(i === 0 ? 1 : 0));
+  });
+  assert.deepEqual(unitsFor('warsh', 1, 7, 7, map[0]), [{ ayas: [6, 7], files: ['001007'] }]);
+});

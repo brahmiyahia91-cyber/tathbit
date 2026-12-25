@@ -46,7 +46,14 @@
         <label>حجم الخط<input id="size" type="range" min="22" max="48" step="2"></label>
         <label class="check"><input id="cumulative" type="checkbox">الربط التراكمي بين الآيات</label>
       </div>
-      <button id="offline" type="button" class="ghost">حفظ صوت المقطع للاستماع دون إنترنت</button>
+      <p class="hint">حفظ الصوت للاستماع دون إنترنت:</p>
+      <div class="row">
+        <button id="offline" type="button" class="ghost" data-download>المقطع</button>
+        <button id="offlineSurah" type="button" class="ghost" data-download>السورة</button>
+        <button id="offlineAll" type="button" class="ghost" data-download>المصحف كاملاً</button>
+      </div>
+      <p id="progress" class="hint" role="status"></p>
+      <button id="cancel" type="button" class="ghost" hidden>إيقاف التنزيل</button>
     </details>
   </section>
 

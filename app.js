@@ -34,6 +34,17 @@ const reciter = () => {
   return list.some(([id]) => id === chosen) ? chosen : list[0][0];
 };
 
+const isKufi = () => RIWAYAT[settings.riwaya].reciters.find(([id]) => id === reciter())[2] === 'kufi';
+let kufiMap;
+async function getKufiMap() {
+  kufiMap ??= await fetch('data/warsh-kufi.json').then((r) => {
+    if (!r.ok) throw new Error(r.status);
+    return r.json();
+  });
+  return kufiMap;
+}
+const units = (surah, from, to) => unitsFor(settings.riwaya, surah, from, to, isKufi() ? kufiMap[surah - 1] : undefined);
+
 // ---------- المشغّل ----------
 const audio = new Audio();
 audio.preload = 'auto';
@@ -121,7 +132,7 @@ audio.addEventListener('error', () => {
 });
 
 function preparePlan() {
-  player.units = unitsFor(settings.riwaya, settings.surah, settings.from, settings.to);
+  player.units = units(settings.surah, settings.from, settings.to);
   player.plan = buildPlan(player.units.length, settings);
   player.pos = 0;
   player.part = 0;
@@ -169,7 +180,10 @@ async function render() {
   stop();
   $('play').disabled = $('prev').disabled = $('next').disabled = true;
   let data;
-  try { data = await getText(settings.riwaya); }
+  try {
+    data = await getText(settings.riwaya);
+    if (isKufi()) await getKufiMap();
+  }
   catch { setStatus('تعذّر تحميل المصحف، تحقق من الاتصال وأعد فتح الصفحة'); return; }
   if (run !== renderRun) return;
 
@@ -178,9 +192,9 @@ async function render() {
   settings.from = Math.min(Math.max(settings.from | 0, 1), ayat.length);
   settings.to = Math.min(Math.max(settings.to | 0, settings.from), ayat.length);
   // لا يُقطع ملف صوتي يضم أكثر من آية
-  const units = unitsFor(settings.riwaya, settings.surah, settings.from, settings.to);
-  settings.from = units[0].ayas[0];
-  settings.to = units.at(-1).ayas.at(-1);
+  const chosen = units(settings.surah, settings.from, settings.to);
+  settings.from = chosen[0].ayas[0];
+  settings.to = chosen.at(-1).ayas.at(-1);
 
   document.querySelector(`[name=riwaya][value=${settings.riwaya}]`).checked = true;
   document.querySelector(`[name=view][value=${settings.view}]`).checked = true;
@@ -301,23 +315,59 @@ $('import').addEventListener('change', async (e) => {
 });
 
 // ---------- دون إنترنت ----------
-$('offline').addEventListener('click', async () => {
+let downloading = null;
+
+// تنزيل قابل للإيقاف والاستئناف: ما حُفظ سابقاً لا يُنزَّل ثانية
+async function download(keys, what) {
   if (!window.caches) { setStatus('متصفحك لا يدعم الحفظ دون إنترنت'); return; }
   const id = reciter();
-  const urls = unitsFor(settings.riwaya, settings.surah, settings.from, settings.to)
-    .flatMap((u) => u.files.map((f) => audioUrl(id, f)));
-  $('offline').disabled = true;
+  const queue = keys.map((k) => audioUrl(id, k));
+  const total = queue.length;
+  const job = new AbortController();
+  downloading = job;
+  let done = 0;
+  for (const b of document.querySelectorAll('[data-download]')) b.disabled = true;
+  $('cancel').hidden = false;
   try {
-    const cache = await caches.open(AUDIO_CACHE);
-    for (const [i, url] of urls.entries()) {
-      setStatus(`جارٍ التنزيل ${i + 1} من ${urls.length}`);
-      if (!(await cache.match(url))) await cache.add(url);
-    }
     await navigator.storage?.persist?.();
-    setStatus('حُفظ صوت المقطع على جهازك');
-  } catch { setStatus('تعذّر التنزيل: تحقق من الاتصال ومساحة الجهاز'); }
-  $('offline').disabled = false;
+    const cache = await caches.open(AUDIO_CACHE);
+    const worker = async () => {
+      while (queue.length && !job.signal.aborted) {
+        const url = queue.shift();
+        if (!(await cache.match(url))) {
+          const res = await fetch(url, { signal: job.signal });
+          if (!res.ok) throw new Error(res.status);
+          await cache.put(url, res);
+        }
+        $('progress').textContent = `تنزيل ${what}: ${++done} من ${total}`;
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    $('progress').textContent = `حُفظ ${what} على جهازك`;
+  } catch {
+    $('progress').textContent = job.signal.aborted
+      ? `أُوقف التنزيل عند ${done} من ${total}. اضغط الزر ثانية للمتابعة.`
+      : `توقف التنزيل عند ${done} من ${total}: تحقق من الاتصال ومساحة الجهاز، ثم اضغط للمتابعة.`;
+    job.abort();
+  }
+  downloading = null;
+  for (const b of document.querySelectorAll('[data-download]')) b.disabled = false;
+  $('cancel').hidden = true;
+}
+
+const filesOf = (surah, from, to) => units(surah, from, to).flatMap((u) => u.files);
+
+$('offline').addEventListener('click', () => download(filesOf(settings.surah, settings.from, settings.to), 'المقطع'));
+$('offlineSurah').addEventListener('click', async () => {
+  const ayat = (await getText(settings.riwaya))[settings.surah - 1].ayat;
+  download(filesOf(settings.surah, 1, ayat.length), 'السورة');
 });
+$('offlineAll').addEventListener('click', async () => {
+  if (!confirm('تنزيل المصحف كاملاً لهذا القارئ قد يتجاوز 2 غيغابايت. يُستحسن استعمال الواي فاي وإبقاء الصفحة مفتوحة. هل تتابع؟')) return;
+  const data = await getText(settings.riwaya);
+  download(data.flatMap((s, i) => filesOf(i + 1, 1, s.ayat.length)), 'المصحف');
+});
+$('cancel').addEventListener('click', () => downloading?.abort());
 
 // ---------- الأحداث ----------
 const update = (patch) => { Object.assign(settings, patch); render(); };
