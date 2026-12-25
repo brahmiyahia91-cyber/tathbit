@@ -1,0 +1,89 @@
+// المنطق الخالص: ربط الآيات بملفات الصوت، وخطة التكرار، وجدول المراجعة. لا يلمس الصفحة.
+
+export const RIWAYAT = {
+  hafs: {
+    label: 'حفص عن عاصم',
+    reciters: [
+      ['Husary_128kbps', 'محمود خليل الحصري'],
+      ['Husary_Muallim_128kbps', 'الحصري (المصحف المعلِّم)'],
+      ['Minshawy_Murattal_128kbps', 'محمد صديق المنشاوي'],
+      ['Abdul_Basit_Murattal_64kbps', 'عبد الباسط عبد الصمد'],
+      ['Hudhaify_128kbps', 'علي الحذيفي'],
+      ['Alafasy_128kbps', 'مشاري العفاسي'],
+    ],
+  },
+  warsh: {
+    label: 'ورش عن نافع',
+    // لا يُضاف قارئ هنا قبل التحقق من أن ترقيم ملفاته مدني (6214) لا كوفي.
+    reciters: [['warsh/warsh_Abdul_Basit_128kbps', 'عبد الباسط عبد الصمد']],
+  },
+};
+
+const pad = (n) => String(n).padStart(3, '0');
+export const fileKey = (surah, n) => pad(surah) + pad(n);
+
+// الوحدة: أصغر مقطع صوتي مستقل، وهي آية واحدة إلا حيث يخالف تقسيمُ التسجيل عدَّ المصحف.
+function unitFor(riwaya, surah, aya) {
+  let ayas = [aya];
+  let nums = [aya];
+  if (riwaya === 'warsh' && surah === 67) {
+    // الملف 009 يضم الآيتين 9 و10
+    if (aya === 9 || aya === 10) { ayas = [9, 10]; nums = [9]; }
+    else if (aya > 10) nums = [aya - 1];
+  } else if (riwaya === 'warsh' && surah === 26) {
+    // الآية 210 مقسومة على الملفين 210 و211
+    if (aya === 210) nums = [210, 211];
+    else if (aya > 210) nums = [aya + 1];
+  }
+  return { ayas, files: nums.map((n) => fileKey(surah, n)) };
+}
+
+export function unitsFor(riwaya, surah, from, to) {
+  const units = [];
+  for (let a = from; a <= to; a++) {
+    const u = unitFor(riwaya, surah, a);
+    units.push(u);
+    a = u.ayas[u.ayas.length - 1];
+  }
+  return units;
+}
+
+export const audioUrl = (reciter, key) => `https://everyayah.com/data/${reciter}/${key}.mp3`;
+
+// خطة التشغيل: قائمة أرقام الوحدات بالترتيب.
+// التراكمي: كل وحدة تُكرر وحدها، ثم يُعاد المقطع من أوله إليها (طريقة الربط).
+export function buildPlan(count, { each, rounds, cumulative }) {
+  const plan = [];
+  const push = (unit, rep, of, phase) => plan.push({ unit, rep, of, phase });
+  for (let i = 0; i < count; i++) {
+    for (let r = 1; r <= each; r++) push(i, r, each, 'ayah');
+    if (cumulative && i > 0) for (let j = 0; j <= i; j++) push(j, 1, 1, 'link');
+  }
+  // في التراكمي تكون جولة الربط الأخيرة هي الجولة الأولى للمقطع كاملاً
+  const done = cumulative && count > 1 ? 1 : 0;
+  for (let r = 1 + done; r <= rounds; r++) {
+    for (let j = 0; j < count; j++) push(j, r, rounds, 'all');
+  }
+  return plan;
+}
+
+// المراجعة المتباعدة بالأيام
+export const INTERVALS = [1, 3, 7, 14, 30, 60];
+
+export function addDays(isoDate, days) {
+  const d = new Date(isoDate + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function reviewed(item, good, today) {
+  const step = good ? Math.min(item.step + 1, INTERVALS.length - 1) : 0;
+  return { ...item, step, due: addDays(today, INTERVALS[step]) };
+}
+
+export const isValidItem = (i) =>
+  !!i && Object.hasOwn(RIWAYAT, i.riwaya) &&
+  Number.isInteger(i.surah) && i.surah >= 1 && i.surah <= 114 &&
+  Number.isInteger(i.from) && Number.isInteger(i.to) && i.from >= 1 && i.to >= i.from && i.to <= 286 &&
+  Number.isInteger(i.step) && i.step >= 0 && i.step < INTERVALS.length &&
+  /^\d{4}-\d{2}-\d{2}$/.test(i.due);

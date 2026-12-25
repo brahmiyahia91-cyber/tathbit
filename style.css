@@ -1,0 +1,63 @@
+@font-face { font-family: 'mushaf-hafs'; src: url(fonts/hafs.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: 'mushaf-warsh'; src: url(fonts/warsh.woff2) format('woff2'); font-display: swap; }
+
+:root {
+  --bg: #f6f3ea; --card: #fffdf8; --text: #1d2521; --muted: #66716b; --line: #e2dccb;
+  --accent: #0f5c4a; --on-accent: #fff; --mark: #e3f0e6; --size: 30px;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #101513; --card: #18201d; --text: #e9ece8; --muted: #9aa8a1; --line: #2b3631;
+    --accent: #5fc4a5; --on-accent: #08130f; --mark: #1f3a31; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, 'Segoe UI', Tahoma, sans-serif; padding-bottom: 150px; }
+header { text-align: center; padding: 20px 16px 4px; }
+header h1 { margin: 0; color: var(--accent); font-size: 2rem; }
+header p, .hint, footer { color: var(--muted); margin: 0; }
+main { max-width: 720px; margin: 0 auto; padding: 12px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
+h2 { margin: 0 0 8px; font-size: 1.1rem; }
+
+.segmented { display: flex; border: 1px solid var(--accent); border-radius: 12px; overflow: hidden; margin-bottom: 12px; }
+.segmented label { flex: 1; text-align: center; cursor: pointer; position: relative; }
+.segmented input { position: absolute; opacity: 0; }
+.segmented span { display: block; padding: 10px 6px; }
+.segmented input:checked + span { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.segmented input:focus-visible + span { outline: 3px solid var(--text); outline-offset: -4px; }
+
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid label { display: grid; gap: 2px; font-size: .9rem; color: var(--muted); min-width: 0; }
+.wide { grid-column: 1 / -1; }
+.grid label.check { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; color: var(--text); }
+select, button, .button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; min-height: 44px; }
+input { accent-color: var(--accent); }
+button, .button { cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.ghost { background: transparent; text-align: center; }
+details summary { cursor: pointer; padding: 10px 0 6px; color: var(--accent); }
+details > button { margin-top: 10px; width: 100%; }
+
+#ayat { list-style: none; margin: 0 0 12px; padding: 0; }
+#ayat li button { display: block; width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 12px 8px; text-align: center; font-size: var(--size); line-height: 2.1; }
+.hafs #ayat li button { font-family: 'mushaf-hafs'; }
+.warsh #ayat li button { font-family: 'mushaf-warsh'; }
+#ayat li.current button { background: var(--mark); border-radius: 12px; }
+#ayat li.masked .rest { filter: blur(.4em); opacity: .35; user-select: none; }
+#memorized { width: 100%; }
+
+#reviews { list-style: none; margin: 0 0 12px; padding: 0; }
+#reviews li { border-bottom: 1px solid var(--line); padding: 10px 0; }
+#reviews .due strong { color: var(--accent); }
+#reviews small { display: block; color: var(--muted); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.row > * { flex: 1; }
+.badge { background: var(--accent); color: var(--on-accent); border-radius: 99px; padding: 0 10px; font-size: .85rem; }
+footer { text-align: center; font-size: .85rem; }
+
+.player { position: fixed; inset: auto 0 0 0; background: var(--card); border-top: 1px solid var(--line); padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); }
+.player p { margin: 0 0 6px; text-align: center; font-size: .9rem; color: var(--muted); }
+.player .row { max-width: 696px; margin: 0 auto; flex-wrap: nowrap; }
+#play { flex: 2; }

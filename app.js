@@ -1,0 +1,358 @@
+import { RIWAYAT, unitsFor, audioUrl, buildPlan, addDays, reviewed, isValidItem, INTERVALS } from './core.js';
+
+const AUDIO_CACHE = 'tathbit-audio-v1';
+const $ = (id) => document.getElementById(id);
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+function load(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); }
+  catch { setStatus('تعذّر الحفظ على الجهاز (التصفح الخاص؟)'); }
+}
+
+const settings = {
+  riwaya: 'hafs', surah: 1, from: 1, to: 7, reciters: {}, each: 3, rounds: 3, gap: 1,
+  speed: 1, size: 30, cumulative: true, view: 'full', ...load('tathbit.settings', {}),
+};
+if (!RIWAYAT[settings.riwaya]) settings.riwaya = 'hafs';
+let reviews = load('tathbit.reviews', []).filter(isValidItem);
+
+const texts = {};
+async function getText(riwaya) {
+  texts[riwaya] ??= fetch(`data/${riwaya}.json`).then((r) => {
+    if (!r.ok) throw new Error(r.status);
+    return r.json();
+  }).catch((e) => { delete texts[riwaya]; throw e; });
+  return texts[riwaya];
+}
+
+const reciter = () => {
+  const list = RIWAYAT[settings.riwaya].reciters;
+  const chosen = settings.reciters[settings.riwaya];
+  return list.some(([id]) => id === chosen) ? chosen : list[0][0];
+};
+
+// ---------- المشغّل ----------
+const audio = new Audio();
+audio.preload = 'auto';
+const player = { units: [], plan: [], pos: 0, part: 0, state: 'idle', timer: 0, run: 0, blob: null, lock: null };
+
+function setStatus(msg) { $('status').textContent = msg; }
+
+function setState(state) {
+  player.state = state;
+  $('play').textContent = state === 'playing' ? 'إيقاف مؤقت' : state === 'paused' ? 'متابعة' : 'تشغيل';
+  if (state === 'playing') navigator.wakeLock?.request('screen').then((l) => { player.lock = l; }).catch(() => {});
+  else { player.lock?.release().catch(() => {}); player.lock = null; }
+}
+
+function halt() {
+  player.run++;
+  clearTimeout(player.timer);
+  audio.pause();
+}
+
+function stop(message) {
+  halt();
+  player.pos = 0;
+  player.part = 0;
+  setState('idle');
+  highlight(null);
+  setStatus(message ?? 'اختر المقطع ثم اضغط تشغيل');
+}
+
+async function source(url) {
+  if (player.blob) { URL.revokeObjectURL(player.blob); player.blob = null; }
+  const hit = await window.caches?.match(url);
+  if (!hit) return url;
+  player.blob = URL.createObjectURL(await hit.blob());
+  return player.blob;
+}
+
+async function playCurrent() {
+  halt();
+  const run = player.run;
+  const step = player.plan[player.pos];
+  const unit = player.units[step.unit];
+  setState('playing');
+  highlight(unit);
+  describe(step, unit);
+  const src = await source(audioUrl(reciter(), unit.files[player.part]));
+  if (run !== player.run) return;
+  audio.src = src;
+  audio.playbackRate = settings.speed;
+  try { await audio.play(); }
+  catch (e) {
+    if (run !== player.run) return;
+    setState('paused');
+    setStatus(e.name === 'NotAllowedError' ? 'اضغط «متابعة» لبدء الصوت' : 'تعذّر تحميل الصوت، تحقق من الاتصال ثم اضغط «متابعة»');
+  }
+}
+
+function describe(step, unit) {
+  const label = { ayah: `تكرار ${step.rep} من ${step.of}`, link: 'ربط', all: `المقطع كاملاً ${step.rep} من ${step.of}` }[step.phase];
+  setStatus(`الآية ${unit.ayas.join(' و')} — ${label} — ${Math.round((player.pos / player.plan.length) * 100)}٪`);
+}
+
+let unitSeconds = 0;
+audio.addEventListener('ended', () => {
+  if (player.state !== 'playing') return;
+  const unit = player.units[player.plan[player.pos].unit];
+  unitSeconds += audio.duration || 0;
+  if (player.part < unit.files.length - 1) { player.part++; playCurrent(); return; }
+  const wait = (unitSeconds / settings.speed) * settings.gap * 1000;
+  unitSeconds = 0;
+  player.part = 0;
+  if (player.pos >= player.plan.length - 1) {
+    player.timer = setTimeout(() => stop('تمّ الورد، بارك الله فيك'), wait);
+    return;
+  }
+  player.pos++;
+  if (wait) setStatus('ردِّد الآن…');
+  player.timer = setTimeout(playCurrent, wait);
+});
+audio.addEventListener('error', () => {
+  if (player.state !== 'playing') return;
+  halt();
+  setState('paused');
+  setStatus('تعذّر تحميل الصوت، تحقق من الاتصال ثم اضغط «متابعة»');
+});
+
+function preparePlan() {
+  player.units = unitsFor(settings.riwaya, settings.surah, settings.from, settings.to);
+  player.plan = buildPlan(player.units.length, settings);
+  player.pos = 0;
+  player.part = 0;
+  unitSeconds = 0;
+}
+
+function togglePlay() {
+  if (player.state === 'playing') { halt(); setState('paused'); return; }
+  if (player.state === 'idle') preparePlan();
+  player.part = 0;
+  unitSeconds = 0;
+  playCurrent();
+}
+
+// التنقل بين الآيات: إلى أول تكرار للآية المطلوبة
+function jump(delta) {
+  if (player.state === 'idle') preparePlan();
+  const target = Math.max(0, Math.min(player.units.length - 1, player.plan[player.pos].unit + delta));
+  player.pos = player.plan.findIndex((s) => s.unit === target);
+  player.part = 0;
+  unitSeconds = 0;
+  playCurrent();
+}
+
+// ---------- العرض ----------
+function highlight(unit) {
+  let first;
+  for (const li of $('ayat').children) {
+    const on = !!unit && unit.ayas.includes(Number(li.dataset.aya));
+    li.classList.toggle('current', on);
+    if (on) first ??= li;
+  }
+  first?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+function options(select, entries, value) {
+  select.replaceChildren(...entries.map(([v, label]) => new Option(label, v)));
+  select.value = value;
+}
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => [a + i, a + i]);
+
+let renderRun = 0;
+async function render() {
+  const run = ++renderRun;
+  stop();
+  $('play').disabled = $('prev').disabled = $('next').disabled = true;
+  let data;
+  try { data = await getText(settings.riwaya); }
+  catch { setStatus('تعذّر تحميل المصحف، تحقق من الاتصال وأعد فتح الصفحة'); return; }
+  if (run !== renderRun) return;
+
+  settings.surah = Math.min(Math.max(settings.surah | 0, 1), 114);
+  const ayat = data[settings.surah - 1].ayat;
+  settings.from = Math.min(Math.max(settings.from | 0, 1), ayat.length);
+  settings.to = Math.min(Math.max(settings.to | 0, settings.from), ayat.length);
+  // لا يُقطع ملف صوتي يضم أكثر من آية
+  const units = unitsFor(settings.riwaya, settings.surah, settings.from, settings.to);
+  settings.from = units[0].ayas[0];
+  settings.to = units.at(-1).ayas.at(-1);
+
+  document.querySelector(`[name=riwaya][value=${settings.riwaya}]`).checked = true;
+  document.querySelector(`[name=view][value=${settings.view}]`).checked = true;
+  options($('surah'), data.map((s, i) => [i + 1, `${i + 1}. ${s.name}`]), settings.surah);
+  options($('from'), range(1, ayat.length), settings.from);
+  options($('to'), range(settings.from, ayat.length), settings.to);
+  options($('reciter'), RIWAYAT[settings.riwaya].reciters, reciter());
+  document.body.className = settings.riwaya;
+  document.documentElement.style.setProperty('--size', settings.size + 'px');
+
+  $('ayat').replaceChildren(...range(settings.from, settings.to).map(([n]) => {
+    const li = document.createElement('li');
+    li.dataset.aya = n;
+    const words = ayat[n - 1].split(' ');
+    const lead = document.createElement('span');
+    const rest = document.createElement('span');
+    rest.className = 'rest';
+    if (settings.view === 'first') { lead.textContent = words[0] + ' '; rest.textContent = words.slice(1).join(' '); }
+    else rest.textContent = ayat[n - 1];
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.append(lead, rest);
+    b.addEventListener('click', () => { if (settings.view !== 'full') li.classList.toggle('masked'); });
+    li.classList.toggle('masked', settings.view !== 'full');
+    li.append(b);
+    return li;
+  }));
+  $('hint').hidden = settings.view === 'full';
+  $('play').disabled = $('prev').disabled = $('next').disabled = false;
+  save('tathbit.settings', settings);
+}
+
+// ---------- المراجعة ----------
+async function renderReviews() {
+  const now = today();
+  reviews.sort((a, b) => a.due.localeCompare(b.due));
+  const names = reviews.length ? (await getText('hafs')).map((s) => s.name) : [];
+  const due = reviews.filter((r) => r.due <= now).length;
+  $('dueCount').hidden = !due;
+  $('dueCount').textContent = `${due} اليوم`;
+  if (!reviews.length) {
+    const li = document.createElement('li');
+    li.textContent = 'لا مراجعات بعد. بعد حفظ مقطع اضغط «حفظتُ هذا المقطع».';
+    $('reviews').replaceChildren(li);
+    return;
+  }
+  $('reviews').replaceChildren(...reviews.map((item) => {
+    const li = document.createElement('li');
+    const isDue = item.due <= now;
+    li.className = isDue ? 'due' : '';
+    const title = document.createElement('strong');
+    title.textContent = `${names[item.surah - 1]} ${item.from}–${item.to}`;
+    const meta = document.createElement('small');
+    meta.textContent = `${RIWAYAT[item.riwaya].label} · ${isDue ? 'حان وقت مراجعته' : 'المراجعة ' + item.due}`;
+    const row = document.createElement('div');
+    row.className = 'row';
+    const button = (label, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.addEventListener('click', fn);
+      row.append(b);
+    };
+    const grade = (good) => {
+      reviews[reviews.indexOf(item)] = reviewed(item, good, today());
+      persistReviews();
+    };
+    button('راجِع', () => {
+      Object.assign(settings, { riwaya: item.riwaya, surah: item.surah, from: item.from, to: item.to, view: 'hidden' });
+      render();
+      scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    if (isDue) {
+      button('أتقنتُه', () => grade(true));
+      button('يحتاج تثبيتاً', () => grade(false));
+    }
+    button('حذف', () => {
+      if (!confirm(`حذف مراجعة ${title.textContent}؟`)) return;
+      reviews.splice(reviews.indexOf(item), 1);
+      persistReviews();
+    });
+    li.append(title, meta, row);
+    return li;
+  }));
+}
+
+function persistReviews() { save('tathbit.reviews', reviews); renderReviews(); }
+
+const same = (a, b) => ['riwaya', 'surah', 'from', 'to'].every((k) => a[k] === b[k]);
+
+$('memorized').addEventListener('click', () => {
+  const item = { riwaya: settings.riwaya, surah: settings.surah, from: settings.from, to: settings.to, step: 0, due: addDays(today(), INTERVALS[0]) };
+  if (reviews.some((r) => same(r, item))) { setStatus('هذا المقطع في قائمة مراجعاتك'); return; }
+  reviews.push(item);
+  persistReviews();
+  setStatus('أُضيف. موعد أول مراجعة غداً');
+});
+
+$('export').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'tathbit', reviews }, null, 1)], { type: 'application/json' }));
+  a.download = `tathbit-${today()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+$('import').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const items = JSON.parse(await file.text()).reviews.filter(isValidItem);
+    const added = items.filter((i) => !reviews.some((r) => same(r, i)));
+    reviews.push(...added);
+    persistReviews();
+    setStatus(`استُورد ${added.length} مقطعاً`);
+  } catch { setStatus('الملف غير صالح'); }
+});
+
+// ---------- دون إنترنت ----------
+$('offline').addEventListener('click', async () => {
+  if (!window.caches) { setStatus('متصفحك لا يدعم الحفظ دون إنترنت'); return; }
+  const id = reciter();
+  const urls = unitsFor(settings.riwaya, settings.surah, settings.from, settings.to)
+    .flatMap((u) => u.files.map((f) => audioUrl(id, f)));
+  $('offline').disabled = true;
+  try {
+    const cache = await caches.open(AUDIO_CACHE);
+    for (const [i, url] of urls.entries()) {
+      setStatus(`جارٍ التنزيل ${i + 1} من ${urls.length}`);
+      if (!(await cache.match(url))) await cache.add(url);
+    }
+    await navigator.storage?.persist?.();
+    setStatus('حُفظ صوت المقطع على جهازك');
+  } catch { setStatus('تعذّر التنزيل: تحقق من الاتصال ومساحة الجهاز'); }
+  $('offline').disabled = false;
+});
+
+// ---------- الأحداث ----------
+const update = (patch) => { Object.assign(settings, patch); render(); };
+
+for (const el of document.querySelectorAll('[name=riwaya]')) el.addEventListener('change', () => update({ riwaya: el.value }));
+for (const el of document.querySelectorAll('[name=view]')) el.addEventListener('change', () => update({ view: el.value }));
+$('surah').addEventListener('change', (e) => update({ surah: +e.target.value, from: 1, to: 7 }));
+$('from').addEventListener('change', (e) => update({ from: +e.target.value }));
+$('to').addEventListener('change', (e) => update({ to: +e.target.value }));
+$('reciter').addEventListener('change', (e) => update({ reciters: { ...settings.reciters, [settings.riwaya]: e.target.value } }));
+
+options($('each'), [1, 2, 3, 5, 7, 10, 20].map((n) => [n, n]), settings.each);
+options($('rounds'), [1, 2, 3, 5, 7, 10].map((n) => [n, n]), settings.rounds);
+for (const key of ['each', 'rounds', 'gap', 'speed', 'size']) {
+  $(key).value = settings[key];
+  $(key).addEventListener('input', (e) => {
+    settings[key] = +e.target.value;
+    save('tathbit.settings', settings);
+    if (key === 'size') document.documentElement.style.setProperty('--size', settings.size + 'px');
+    else if (key === 'speed') audio.playbackRate = settings.speed;
+    else if (key !== 'gap') stop();
+  });
+}
+$('cumulative').checked = settings.cumulative;
+$('cumulative').addEventListener('change', (e) => update({ cumulative: e.target.checked }));
+
+$('play').addEventListener('click', togglePlay);
+$('prev').addEventListener('click', () => jump(-1));
+$('next').addEventListener('click', () => jump(1));
+$('stop').addEventListener('click', () => stop());
+
+navigator.mediaSession?.setActionHandler('play', togglePlay);
+navigator.mediaSession?.setActionHandler('pause', togglePlay);
+navigator.mediaSession?.setActionHandler('previoustrack', () => jump(-1));
+navigator.mediaSession?.setActionHandler('nexttrack', () => jump(1));
+
+render().then(renderReviews).catch(() => {});
+navigator.serviceWorker?.register('sw.js').catch(() => {});
