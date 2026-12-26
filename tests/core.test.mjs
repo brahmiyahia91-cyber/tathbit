@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { RIWAYAT, unitsFor, buildPlan, reviewed, isValidItem } from '../core.js';
+import { RIWAYAT, splitFirst, unitsFor, buildPlan, reviewed, isValidItem } from '../core.js';
 
 const text = (r) => JSON.parse(readFileSync(new URL(`../data/${r}.json`, import.meta.url)));
 
@@ -62,4 +62,23 @@ test('ربط ورش بملفات مرقمة بعدّ حفص', () => {
     assert.deepEqual(units.flatMap((u) => u.files), expected.slice(i === 0 ? 1 : 0));
   });
   assert.deepEqual(unitsFor('warsh', 1, 7, 7, map[0]), [{ ayas: [6, 7], files: ['001007'] }]);
+});
+
+test('أول كلمة ظاهرة دائماً في كل آية', () => {
+  for (const r of ['hafs', 'warsh']) {
+    text(r).forEach((s, i) => s.ayat.forEach((a, j) => {
+      const [head, tail] = splitFirst(a);
+      assert.match(head, /[\u0621-\u064a\u0671]/, `${r} ${i + 1}:${j + 1}`);
+      assert.equal(`${head} ${tail}`.replace(/[\s\u200f]+/g, ''), a.replace(/[\s\u200f]+/g, ''));
+    }));
+  }
+});
+
+test('كل آية منتهية برقمها الصحيح', () => {
+  for (const r of ['hafs', 'warsh']) {
+    text(r).forEach((s, i) => s.ayat.forEach((a, j) => {
+      const digits = a.trim().match(/[\u0660-\u0669]+$/)[0];
+      assert.equal(Number([...digits].map((d) => d.charCodeAt(0) - 0x660).join('')), j + 1, `${r} ${i + 1}:${j + 1}`);
+    }));
+  }
 });

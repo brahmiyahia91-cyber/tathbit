@@ -1,6 +1,6 @@
-import { RIWAYAT, unitsFor, audioUrl, buildPlan, addDays, reviewed, isValidItem, INTERVALS } from './core.js';
+import { RIWAYAT, splitFirst, unitsFor, audioUrl, buildPlan, addDays, reviewed, isValidItem, INTERVALS } from './core.js';
 
-const AUDIO_CACHE = 'tathbit-audio-v1';
+const AUDIO_CACHE = 'tathbit-audio-v1'; // الاسم نفسه في sw.js
 const $ = (id) => document.getElementById(id);
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
@@ -12,12 +12,20 @@ function save(key, value) {
   catch { setStatus('تعذّر الحفظ على الجهاز (التصفح الخاص؟)'); }
 }
 
-const settings = {
+const DEFAULTS = {
   riwaya: 'hafs', surah: 1, from: 1, to: 7, reciters: {}, each: 3, rounds: 3, gap: 1,
-  speed: 1, size: 30, cumulative: true, view: 'full', theme: '', ...load('tathbit.settings', {}),
+  speed: 1, size: 30, cumulative: true, view: 'full', theme: '',
 };
+const settings = { ...DEFAULTS, ...load('tathbit.settings', {}) };
+// قيمة تالفة أو من إصدار قديم تعود إلى الافتراضية
+const ALLOWED = { each: [1, 2, 3, 5, 7, 10, 20], rounds: [1, 2, 3, 5, 7, 10], gap: [0, 1, 1.5, 2], speed: [0.75, 0.9, 1, 1.15, 1.3], view: ['full', 'first', 'hidden'] };
+for (const [key, values] of Object.entries(ALLOWED)) if (!values.includes(settings[key])) settings[key] = DEFAULTS[key];
+if (!(settings.size >= 22 && settings.size <= 48)) settings.size = DEFAULTS.size;
+if (typeof settings.reciters !== 'object' || !settings.reciters) settings.reciters = {};
+if (typeof settings.cumulative !== 'boolean') settings.cumulative = true;
 if (!RIWAYAT[settings.riwaya]) settings.riwaya = 'hafs';
-let reviews = load('tathbit.reviews', []).filter(isValidItem);
+const stored = load('tathbit.reviews', []);
+let reviews = Array.isArray(stored) ? stored.filter(isValidItem) : [];
 
 const texts = {};
 async function getText(riwaya) {
@@ -48,7 +56,7 @@ const units = (surah, from, to) => unitsFor(settings.riwaya, surah, from, to, is
 // ---------- المشغّل ----------
 const audio = new Audio();
 audio.preload = 'auto';
-const player = { units: [], plan: [], pos: 0, part: 0, state: 'idle', timer: 0, run: 0, blob: null, lock: null };
+const player = { units: [], plan: [], pos: 0, part: 0, state: 'idle', timer: 0, run: 0, lock: null };
 
 function setStatus(msg) { $('status').textContent = msg; }
 // إشعار عابر للرسائل التي تظهر خارج تبويب الحفظ أيضاً
@@ -65,9 +73,18 @@ function setState(state) {
   player.state = state;
   $('play').setAttribute('aria-label', state === 'playing' ? 'إيقاف مؤقت' : state === 'paused' ? 'متابعة' : 'تشغيل');
   $('play').querySelector('use').setAttribute('href', state === 'playing' ? '#i-pause' : '#i-play');
-  if (state === 'playing') navigator.wakeLock?.request('screen').then((l) => { player.lock = l; }).catch(() => {});
+  if (state === 'playing') keepAwake();
   else { player.lock?.release().catch(() => {}); player.lock = null; }
 }
+// المتصفح يُسقط قفل الشاشة عند مغادرة الصفحة، فيُطلب من جديد عند العودة
+function keepAwake() {
+  if (player.lock && !player.lock.released) return;
+  navigator.wakeLock?.request('screen').then((l) => {
+    if (player.state === 'playing') player.lock = l;
+    else l.release().catch(() => {});
+  }).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && player.state === 'playing') keepAwake(); });
 
 function halt() {
   player.run++;
@@ -85,14 +102,8 @@ function stop(message) {
   setStatus(message ?? 'اختر المقطع ثم اضغط تشغيل');
 }
 
-async function source(url) {
-  if (player.blob) { URL.revokeObjectURL(player.blob); player.blob = null; }
-  const hit = await window.caches?.match(url);
-  if (!hit) return url;
-  player.blob = URL.createObjectURL(await hit.blob());
-  return player.blob;
-}
-
+// لا انتظار قبل audio.play(): متصفح آيفون يشترط أن يتبع التشغيلُ لمسةَ المستخدم مباشرة.
+// الملفات المحفوظة يقدّمها sw.js.
 async function playCurrent() {
   halt();
   const run = player.run;
@@ -101,10 +112,11 @@ async function playCurrent() {
   setState('playing');
   highlight(unit);
   describe(step, unit);
-  const src = await source(audioUrl(reciter(), unit.files[player.part]));
-  if (run !== player.run) return;
-  audio.src = src;
+  audio.src = audioUrl(reciter(), unit.files[player.part]);
   audio.playbackRate = settings.speed;
+  if (navigator.mediaSession && window.MediaMetadata) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: `${$('surah').selectedOptions[0].text} — ${unit.ayas.join('، ')}`, artist: $('reciter').selectedOptions[0].text, album: 'تَثْبيت' });
+  }
   try { await audio.play(); }
   catch (e) {
     if (run !== player.run) return;
@@ -186,6 +198,30 @@ function options(select, entries, value) {
 }
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => [a + i, a + i]);
 
+function drawAyat(ayat) {
+  document.querySelector(`[name=view][value=${settings.view}]`).checked = true;
+  $('ayat').replaceChildren(...range(settings.from, settings.to).map(([n]) => {
+    const li = document.createElement('li');
+    li.dataset.aya = n;
+    const lead = document.createElement('span');
+    const rest = document.createElement('span');
+    rest.className = 'rest';
+    if (settings.view === 'first') {
+      const [head, tail] = splitFirst(ayat[n - 1]);
+      lead.textContent = head + ' ';
+      rest.textContent = tail;
+    } else rest.textContent = ayat[n - 1].trim();
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.append(lead, rest);
+    b.addEventListener('click', () => { if (settings.view !== 'full') li.classList.toggle('masked'); });
+    li.classList.toggle('masked', settings.view !== 'full');
+    li.append(b);
+    return li;
+  }));
+  $('hint').hidden = settings.view === 'full';
+}
+
 let renderRun = 0;
 async function render() {
   const run = ++renderRun;
@@ -209,7 +245,6 @@ async function render() {
   settings.to = chosen.at(-1).ayas.at(-1);
 
   document.querySelector(`[name=riwaya][value=${settings.riwaya}]`).checked = true;
-  document.querySelector(`[name=view][value=${settings.view}]`).checked = true;
   options($('surah'), data.map((s, i) => [i + 1, `${i + 1}. ${s.name}`]), settings.surah);
   options($('from'), range(1, ayat.length), settings.from);
   options($('to'), range(settings.from, ayat.length), settings.to);
@@ -218,24 +253,7 @@ async function render() {
   document.body.classList.toggle('warsh', settings.riwaya === 'warsh');
   document.documentElement.style.setProperty('--size', settings.size + 'px');
 
-  $('ayat').replaceChildren(...range(settings.from, settings.to).map(([n]) => {
-    const li = document.createElement('li');
-    li.dataset.aya = n;
-    const words = ayat[n - 1].split(' ');
-    const lead = document.createElement('span');
-    const rest = document.createElement('span');
-    rest.className = 'rest';
-    if (settings.view === 'first') { lead.textContent = words[0] + ' '; rest.textContent = words.slice(1).join(' '); }
-    else rest.textContent = ayat[n - 1];
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.append(lead, rest);
-    b.addEventListener('click', () => { if (settings.view !== 'full') li.classList.toggle('masked'); });
-    li.classList.toggle('masked', settings.view !== 'full');
-    li.append(b);
-    return li;
-  }));
-  $('hint').hidden = settings.view === 'full';
+  drawAyat(ayat);
   $('play').disabled = $('prev').disabled = $('next').disabled = false;
   save('tathbit.settings', settings);
 }
@@ -441,14 +459,19 @@ applyTheme();
 const update = (patch) => { Object.assign(settings, patch); render(); };
 
 for (const el of document.querySelectorAll('[name=riwaya]')) el.addEventListener('change', () => update({ riwaya: el.value }));
-for (const el of document.querySelectorAll('[name=view]')) el.addEventListener('change', () => update({ view: el.value }));
+for (const el of document.querySelectorAll('[name=view]')) el.addEventListener('change', async () => {
+  settings.view = el.value;
+  save('tathbit.settings', settings);
+  drawAyat((await getText(settings.riwaya))[settings.surah - 1].ayat);
+  if (player.state !== 'idle') highlight(player.units[player.plan[player.pos].unit]);
+});
 $('surah').addEventListener('change', (e) => update({ surah: +e.target.value, from: 1, to: 7 }));
 $('from').addEventListener('change', (e) => update({ from: +e.target.value }));
 $('to').addEventListener('change', (e) => update({ to: +e.target.value }));
 $('reciter').addEventListener('change', (e) => update({ reciters: { ...settings.reciters, [settings.riwaya]: e.target.value } }));
 
-options($('each'), [1, 2, 3, 5, 7, 10, 20].map((n) => [n, n]), settings.each);
-options($('rounds'), [1, 2, 3, 5, 7, 10].map((n) => [n, n]), settings.rounds);
+options($('each'), ALLOWED.each.map((n) => [n, n]), settings.each);
+options($('rounds'), ALLOWED.rounds.map((n) => [n, n]), settings.rounds);
 for (const key of ['each', 'rounds', 'gap', 'speed', 'size']) {
   $(key).value = settings[key];
   $(key).addEventListener('input', (e) => {

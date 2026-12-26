@@ -107,3 +107,10 @@ export const isValidItem = (i) =>
   Number.isInteger(i.from) && Number.isInteger(i.to) && i.from >= 1 && i.to >= i.from && i.to <= 286 &&
   Number.isInteger(i.step) && i.step >= 0 && i.step < INTERVALS.length &&
   /^\d{4}-\d{2}-\d{2}$/.test(i.due);
+
+// يفصل أول كلمة من الآية، وتُلحق بها علامة الحزب «۞» إن سبقتها
+export function splitFirst(text) {
+  const words = text.split(/[ \u200f]+/).filter(Boolean);
+  const n = /[\u0621-\u064a\u0671]/.test(words[0]) ? 1 : 2;
+  return [words.slice(0, n).join(' '), words.slice(n).join(' ')];
+}
