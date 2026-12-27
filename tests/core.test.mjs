@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { RIWAYAT, splitFirst, unitsFor, buildPlan, reviewed, isValidItem } from '../core.js';
+import { RIWAYAT, easternParts, splitFirst, unitsFor, buildPlan, reviewed, isValidItem } from '../core.js';
 
 const text = (r) => JSON.parse(readFileSync(new URL(`../data/${r}.json`, import.meta.url)));
 
@@ -81,4 +81,17 @@ test('كل آية منتهية برقمها الصحيح', () => {
       assert.equal(Number([...digits].map((d) => d.charCodeAt(0) - 0x660).join('')), j + 1, `${r} ${i + 1}:${j + 1}`);
     }));
   }
+});
+
+test('النقط المشرقي لا يغيّر من نص ورش شيئاً', () => {
+  text('warsh').forEach((s, i) => s.ayat.forEach((a, j) => {
+    const parts = easternParts(a, '\u200D');
+    assert.equal(easternParts(a).map((p) => p.t).join(''), parts.map((p) => p.t).join('').replace(/\u200D/g, ''));
+    const joined = parts.map((p) => p.t).join('').replace(/\u200D/g, '');
+    // علامة الوقف وحدها قد تنتقل بعد حركة الحرف
+    const bare = (t) => t.replace(/\u06D6/g, '');
+    assert.equal(bare(joined), bare(a), `${i + 1}:${j + 1}`);
+    assert.equal(joined.split('\u06D6').length, a.split('\u06D6').length, `${i + 1}:${j + 1}`);
+    for (const p of parts) if (p.kind === 'fq') assert.doesNotMatch(p.t, /[\u06D6\u06DF\u06EC]/);
+  }));
 });

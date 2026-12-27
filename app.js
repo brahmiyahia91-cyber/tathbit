@@ -1,4 +1,4 @@
-import { RIWAYAT, splitFirst, unitsFor, audioUrl, buildPlan, addDays, reviewed, isValidItem, INTERVALS } from './core.js';
+import { RIWAYAT, easternParts, splitFirst, unitsFor, audioUrl, buildPlan, addDays, reviewed, isValidItem, INTERVALS } from './core.js';
 
 const AUDIO_CACHE = 'tathbit-audio-v1'; // الاسم نفسه في sw.js
 const $ = (id) => document.getElementById(id);
@@ -14,11 +14,11 @@ function save(key, value) {
 
 const DEFAULTS = {
   riwaya: 'hafs', surah: 1, from: 1, to: 7, reciters: {}, each: 3, rounds: 3, gap: 1,
-  speed: 1, size: 30, cumulative: true, view: 'full', theme: '',
+  speed: 1, size: 30, cumulative: true, view: 'full', theme: '', dots: 'east',
 };
 const settings = { ...DEFAULTS, ...load('tathbit.settings', {}) };
 // قيمة تالفة أو من إصدار قديم تعود إلى الافتراضية
-const ALLOWED = { each: [1, 2, 3, 5, 7, 10, 20], rounds: [1, 2, 3, 5, 7, 10], gap: [0, 1, 1.5, 2], speed: [0.75, 0.9, 1, 1.15, 1.3], view: ['full', 'first', 'hidden'] };
+const ALLOWED = { each: [1, 2, 3, 5, 7, 10, 20], rounds: [1, 2, 3, 5, 7, 10], gap: [0, 1, 1.5, 2], speed: [0.75, 0.9, 1, 1.15, 1.3], view: ['full', 'first', 'hidden'], dots: ['east', 'west'] };
 for (const [key, values] of Object.entries(ALLOWED)) if (!values.includes(settings[key])) settings[key] = DEFAULTS[key];
 if (!(settings.size >= 22 && settings.size <= 48)) settings.size = DEFAULTS.size;
 if (typeof settings.reciters !== 'object' || !settings.reciters) settings.reciters = {};
@@ -115,7 +115,7 @@ async function playCurrent() {
   audio.src = audioUrl(reciter(), unit.files[player.part]);
   audio.playbackRate = settings.speed;
   if (navigator.mediaSession && window.MediaMetadata) {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: `${$('surah').selectedOptions[0].text} — ${unit.ayas.join('، ')}`, artist: $('reciter').selectedOptions[0].text, album: 'تَثْبيت' });
+    navigator.mediaSession.metadata = new MediaMetadata({ title: `${$('surah').selectedOptions[0].text} — ${unit.ayas.join('، ')}`, artist: $('reciter').selectedOptions[0].text, album: 'ترسيخ القرآن' });
   }
   try { await audio.play(); }
   catch (e) {
@@ -198,6 +198,19 @@ function options(select, entries, value) {
 }
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => [a + i, a + i]);
 
+// نص الآية في ورش بالنقط المشرقي، وفي غيره كما هو
+const isWebKit = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent);
+function writeText(el, text) {
+  if (settings.riwaya !== 'warsh' || settings.dots !== 'east') { el.textContent = text; return; }
+  el.replaceChildren(...easternParts(text, isWebKit ? '\u200D' : '').map(({ t, kind }) => {
+    if (!kind) return document.createTextNode(t);
+    const span = document.createElement('span');
+    span.className = kind;
+    span.textContent = t;
+    return span;
+  }));
+}
+
 function drawAyat(ayat) {
   document.querySelector(`[name=view][value=${settings.view}]`).checked = true;
   $('ayat').replaceChildren(...range(settings.from, settings.to).map(([n]) => {
@@ -208,9 +221,9 @@ function drawAyat(ayat) {
     rest.className = 'rest';
     if (settings.view === 'first') {
       const [head, tail] = splitFirst(ayat[n - 1]);
-      lead.textContent = head + ' ';
-      rest.textContent = tail;
-    } else rest.textContent = ayat[n - 1].trim();
+      writeText(lead, head + ' ');
+      writeText(rest, tail);
+    } else writeText(rest, ayat[n - 1].trim());
     const b = document.createElement('button');
     b.type = 'button';
     b.append(lead, rest);
@@ -470,6 +483,15 @@ $('from').addEventListener('change', (e) => update({ from: +e.target.value }));
 $('to').addEventListener('change', (e) => update({ to: +e.target.value }));
 $('reciter').addEventListener('change', (e) => update({ reciters: { ...settings.reciters, [settings.riwaya]: e.target.value } }));
 
+for (const el of document.querySelectorAll('[name=dots]')) {
+  el.checked = el.value === settings.dots;
+  el.addEventListener('change', async () => {
+    settings.dots = el.value;
+    save('tathbit.settings', settings);
+    drawAyat((await getText(settings.riwaya))[settings.surah - 1].ayat);
+    if (player.state !== 'idle') highlight(player.units[player.plan[player.pos].unit]);
+  });
+}
 options($('each'), ALLOWED.each.map((n) => [n, n]), settings.each);
 options($('rounds'), ALLOWED.rounds.map((n) => [n, n]), settings.rounds);
 for (const key of ['each', 'rounds', 'gap', 'speed', 'size']) {

@@ -114,3 +114,39 @@ export function splitFirst(text) {
   const n = /[\u0621-\u064a\u0671]/.test(words[0]) ? 1 : 2;
   return [words.slice(0, n).join(' '), words.slice(n).join(' ')];
 }
+
+// ---------- رسم ورش بالنقط المشرقي ----------
+// خط المجمع لورش يرسم الفاء بنقطة من تحت والقاف بواحدة والنون المتطرفة بلا نقط.
+// لا يُعدَّل النص ولا الخط: هذه الحروف وحدها (مع حركاتها) تُرسم بخط المجمع لحفص.
+const MARKS = '\u064B-\u065F\u0670\u06D6-\u06DC\u06DF-\u06E4\u06E7\u06E8\u06EA-\u06ED';
+const DOTTED = new RegExp(`(?:[فق]|ن(?=[${MARKS}\u06E5\u06E6\u06E9]*(?:[\\s\u00A0\u200F]|$)))[${MARKS}]*`, 'g');
+const STRIP = new RegExp(`[${MARKS}]`, 'g');
+// حروف لا تتصل بما بعدها
+const NO_JOIN_NEXT = /[\s\u00A0\u200Fءآأؤإاةدذرزوٱے\u06DE\u06E5\u06E9]$/;
+const JOINS_PREV = /^[\u0622-\u064A\u0671\u06D2]/;
+
+// يقسّم النص إلى أجزاء: kind = '' (خط ورش) أو 'fq' (الخط المنقوط) أو 'waqf' (علامة الوقف بخط ورش)
+// zwj: واصل يُضاف عند حدّ الخطين للمتصفحات التي لا تصل الحروف عبرهما (سفاري).
+// لا يُضاف لغيرها لأن خطَّي المجمع يرسمانه وصلةً ظاهرة تُطيل الكلمة.
+export function easternParts(text, zwj = '') {
+  const parts = [];
+  let at = 0;
+  let joined = false; // هل الجزء السابق متصل بما يليه؟
+  const push = (t, kind) => { if (t) parts.push({ t, kind }); };
+  for (const m of text.matchAll(DOTTED)) {
+    const before = text.slice(at, m.index);
+    const after = text.slice(m.index + m[0].length);
+    const prev = text.slice(0, m.index).replace(STRIP, '');
+    const joinPrev = prev !== '' && !NO_JOIN_NEXT.test(prev);
+    const nextLetter = after.replace(STRIP, '');
+    const joinNext = JOINS_PREV.test(nextLetter) && nextLetter[0] !== 'ء';
+    push((joined ? zwj : '') + before + (joinPrev ? zwj : ''), '');
+    push((joinPrev ? zwj : '') + m[0].replace('\u06D6', '') + (joinNext ? zwj : ''), 'fq');
+    // علامة الوقف في خط حفص «صلى»، وهي في ورش «صه»: تبقى بخط ورش
+    if (m[0].includes('\u06D6')) push('\u06D6', 'waqf');
+    joined = joinNext;
+    at = m.index + m[0].length;
+  }
+  push((joined ? zwj : '') + text.slice(at), '');
+  return parts;
+}

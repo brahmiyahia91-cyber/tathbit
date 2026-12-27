@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src https://everyayah.com; connect-src 'self' https://everyayah.com">
 <meta name="theme-color" content="#f7f1ea">
-<meta name="description" content="تَثْبيت: تطبيق مجاني لحفظ القرآن الكريم بالتكرار، بروايتي حفص وورش، بلا إعلانات ولا تتبع.">
-<title>تَثْبيت — حفظ القرآن بالتكرار</title>
+<meta name="description" content="ترسيخ القرآن: تطبيق مجاني لحفظ القرآن الكريم بالتكرار، بروايتي حفص وورش، بلا إعلانات ولا تتبع.">
+<title>ترسيخ القرآن — احفظ بالتكرار</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -27,7 +27,7 @@
   <header class="topbar">
     <div class="brand">
       <img src="icons/icon.svg" alt="" width="48" height="48">
-      <div><h1>تَثْبيت</h1><p>احفظ بالتكرار، وراجِع قبل أن تنسى</p></div>
+      <div><h1>ترسيخ القرآن</h1><p>احفظ بالتكرار، وراجِع قبل أن تنسى</p></div>
     </div>
     <button id="themeBtn" type="button" class="btn ghost icon" aria-label="تغيير الألوان"><svg><use href="#i-palette"/></svg></button>
   </header>
@@ -95,6 +95,14 @@
         <label class="check"><input id="cumulative" type="checkbox">الربط التراكمي بين الآيات</label>
       </div>
       <div class="panel">
+        <h2>رسم مصحف ورش</h2>
+        <div class="segmented" role="radiogroup" aria-label="نقط الفاء والقاف">
+          <label><input type="radio" name="dots" value="east"><span>ف ق المعتاد</span></label>
+          <label><input type="radio" name="dots" value="west"><span>المغربي</span></label>
+        </div>
+        <p class="hint">«المعتاد»: الفاء بنقطة فوقها والقاف بنقطتين. «المغربي»: كما في خط المجمع لورش، الفاء بنقطة تحتها والقاف بنقطة فوقها.</p>
+      </div>
+      <div class="panel">
         <h2>المظهر</h2>
         <div class="themes" id="themes"></div>
         <label class="size">حجم خط المصحف<input id="size" type="range" min="22" max="48" step="2"></label>
@@ -114,10 +122,21 @@
 
     <section id="tab-about" hidden>
       <div class="panel about">
+        <h2>ترسيخ القرآن</h2>
+        <p>تطبيق يعينك على حفظ القرآن الكريم وتثبيته بالتكرار والمراجعة.</p>
+        <h2>ماذا يفعل؟</h2>
+        <ul>
+          <li>تختار الرواية (حفص أو ورش) والسورة والآيات والقارئ.</li>
+          <li>يكرر عليك كل آية بالعدد الذي تريد، ثم يربط الآيات ويعيد المقطع، مع وقفة لترديدها.</li>
+          <li>يختبر حفظك: يُظهر أول كلمة من الآية فقط، أو يخفيها كلها حتى تسمّعها.</li>
+          <li>يذكّرك بمراجعة ما حفظت في مواعيد متباعدة حتى لا تنساه.</li>
+          <li>يعمل دون إنترنت: المصحف دائماً، والتلاوة لما تنزّله على جهازك.</li>
+        </ul>
         <h2>صدقة جارية</h2>
-        <p>تطبيق مجاني بلا إعلانات ولا تتبع ولا حسابات، وبياناتك تبقى على جهازك.</p>
-        <p>نص المصحف وخطوطه: مجمع الملك فهد لطباعة المصحف الشريف.<br>التلاوات: everyayah.com.<br>خط الواجهة: Cairo (رخصة OFL).</p>
+        <p>التطبيق مجاني بلا إعلانات ولا تتبع ولا حسابات، وبياناتك تبقى على جهازك.</p>
         <p>لا يغني التطبيق عن التلقي من معلم متقن. إن رأيت خطأً في نص أو صوت فأبلغ عنه.</p>
+        <p>نص المصحف وخطوطه: مجمع الملك فهد لطباعة المصحف الشريف.<br>التلاوات: everyayah.com.<br>خط الواجهة: Cairo (رخصة OFL).</p>
+        <p class="duaa">لا تنسونا من صالح دعائكم</p>
       </div>
     </section>
   </main>

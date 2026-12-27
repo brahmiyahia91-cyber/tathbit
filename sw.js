@@ -1,5 +1,5 @@
 // يخزّن هيكل التطبيق والمصحف والخطوط ليعمل دون إنترنت. غيّر رقم الإصدار عند كل تحديث.
-const SHELL = 'tathbit-shell-v5';
+const SHELL = 'tathbit-shell-v6';
 const AUDIO = 'tathbit-audio-v1';
 const FILES = [
   './', 'index.html', 'style.css', 'app.js', 'core.js', 'manifest.webmanifest',

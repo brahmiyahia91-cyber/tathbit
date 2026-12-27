@@ -67,6 +67,7 @@ input[type=range] { width: 100%; accent-color: var(--p); min-height: 32px; }
 #ayat button { display: block; width: 100%; background: none; border: 0; border-radius: 12px; padding: 10px 6px; text-align: center; font-size: var(--size); line-height: 2.1; cursor: pointer; }
 .hafs #ayat button { font-family: 'mushaf-hafs'; }
 .warsh #ayat button { font-family: 'mushaf-warsh'; }
+#ayat .fq { font-family: 'mushaf-hafs'; }
 #ayat li.current button { background: var(--ps); }
 #ayat li.masked .rest { filter: blur(.4em); opacity: .35; user-select: none; }
 
@@ -106,3 +107,5 @@ html[data-theme=night] .sum.hl { color: #04211d; }
 .round.main { width: 64px; height: 64px; border: 0; color: var(--on); background: linear-gradient(135deg, var(--p2), var(--p)); box-shadow: 0 6px 16px rgba(0,0,0,.18); }
 .round.main svg { width: 30px; height: 30px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.about ul { margin: 0 0 12px; padding-inline-start: 20px; font-size: .86rem; color: var(--text2); }
+.about .duaa { text-align: center; font-weight: 800; color: var(--pd); margin: 16px 0 0; }
