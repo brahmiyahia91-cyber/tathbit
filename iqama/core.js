@@ -8,6 +8,9 @@ export const STATUSES = {
 };
 export const EMPTY_STATUSES = ['ready', 'needs', 'repair', 'unusable'];
 export const MOVE_TYPES = { in: 'دخول', out: 'خروج', count: 'جرد' };
+export const FAULT_KINDS = ['كهرباء', 'سباكة وماء', 'مكيف / تدفئة', 'باب / قفل / نافذة', 'أثاث', 'نظافة / حشرات', 'أخرى'];
+export const ISSUE_STATUS = { open: 'جديد', progress: 'قيد الإصلاح', done: 'تم الإصلاح' };
+export const COLLECTIONS = ['bases', 'companies', 'rooms', 'requests', 'issues', 'items', 'moves'];
 
 export const DEFAULT_ITEMS = [
   ['pillow', 'وسادة'], ['mattress', 'مطرح'], ['sheet', 'غطاء مطرح'], ['duvet', 'كوات'],
@@ -20,9 +23,9 @@ export const emptyState = () => ({
   companies: [],
   rooms: [],
   requests: [],
+  issues: [],
   items: DEFAULT_ITEMS.map(([id, name]) => ({ id, name, min: 0 })),
   moves: [],
-  log: [],
 });
 
 // الأرقام المشرقية إلى لاتينية، وحذف الفراغات الزائدة
@@ -61,18 +64,61 @@ export function countRooms(rooms) {
 // ---------- المخزن ----------
 export const sortMoves = (moves) => [...moves].sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts);
 
-// الرصيد الحالي لكل صنف، و ok = لم ينزل الرصيد تحت الصفر في أي وقت
+// الرصيد الحالي لكل صنف، و negatives = عدد المرات التي نزل فيها الرصيد تحت الصفر
+// (قد يحدث إذا أخرج جهازان من نفس الصنف دون إنترنت؛ ويُصحَّح بجرد)
 export function stock(moves) {
   const balance = {};
   const after = {}; // الرصيد بعد كل حركة
-  let ok = true;
+  let negatives = 0;
   for (const m of sortMoves(moves)) {
     const now = balance[m.item] ?? 0;
     balance[m.item] = m.type === 'count' ? m.qty : m.type === 'in' ? now + m.qty : now - m.qty;
     after[m.id] = balance[m.item];
-    if (balance[m.item] < 0) ok = false;
+    if (balance[m.item] < 0) negatives++;
   }
-  return { balance, after, ok };
+  return { balance, after, negatives };
+}
+
+// التغيير مقبول إذا لم يُنشئ رصيداً سالباً جديداً
+export const allowedChange = (before, after) => stock(after).negatives <= stock(before).negatives;
+
+// ---------- المزامنة ----------
+// نص ثابت للمقارنة مهما كان ترتيب المفاتيح
+const stable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
+
+export const snapshot = (db) => Object.fromEntries(COLLECTIONS.map((c) => [c, new Map((db[c] ?? []).map((d) => [d.id, stable(d)]))]));
+
+// ما يجب رفعه: المستندات الجديدة أو المتغيرة، والمحذوفة
+export function diff(shadow, db) {
+  const sets = [];
+  const dels = [];
+  for (const c of COLLECTIONS) {
+    const now = new Set();
+    for (const d of db[c]) {
+      now.add(d.id);
+      if (shadow[c].get(d.id) !== stable(d)) sets.push([c, d.id, d]);
+    }
+    for (const id of shadow[c].keys()) if (!now.has(id)) dels.push([c, id]);
+  }
+  return { sets, dels };
+}
+
+// يحدّث القائمة في مكانها (تبقى المراجع المفتوحة في الواجهة صالحة) ويخبر إن تغيّر شيء
+export function mergeRemote(list, remote) {
+  const incoming = new Map(remote.map((d) => [d.id, d]));
+  let changed = false;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const next = incoming.get(list[i].id);
+    if (!next) { list.splice(i, 1); changed = true; continue; }
+    incoming.delete(next.id);
+    if (stable(next) === stable(list[i])) continue;
+    for (const key of Object.keys(list[i])) delete list[i][key];
+    Object.assign(list[i], next);
+    changed = true;
+  }
+  if (incoming.size) { list.push(...incoming.values()); changed = true; }
+  return changed;
 }
 
 // مجموع الداخل والخارج لكل صنف بين تاريخين (الحدود داخلة)
@@ -116,15 +162,18 @@ export const toCsv = (rows) => '\ufeff' + rows.map((row) => row.map((cell) => {
 
 // التحقق من نسخة احتياطية قبل اعتمادها
 export function isValidState(s) {
-  const list = (x, test) => Array.isArray(x) && x.every((e) => e && typeof e === 'object' && test(e));
+  // المعرّف يصبح اسم مستند في السحابة، فلا يُقبل فيه إلا حروف وأرقام وشرطات
+  const list = (x, test) => Array.isArray(x) && x.every((e) => e && typeof e === 'object' && /^[\w-]{1,64}$/.test(e.id) && test(e));
   const str = (...v) => v.every((x) => typeof x === 'string');
   const qty = (n) => Number.isInteger(n) && n >= 0;
   return !!s && s.v === 1
     && list(s.bases, (b) => str(b.id, b.name))
     && list(s.companies, (c) => str(c.id, c.name))
-    && list(s.rooms, (r) => str(r.id, r.base, r.block, r.num, r.company, r.occupant, r.note) && Object.hasOwn(STATUSES, r.status))
+    && s.bases.length > 0
+    && list(s.rooms, (r) => str(r.id, r.base, r.block, r.num, r.company, r.occupant, r.note) && Object.hasOwn(STATUSES, r.status)
+      && Array.isArray(r.history) && r.history.every((l) => str(l?.date, l?.text)))
+    && list(s.issues, (f) => str(f.id, f.base, f.room, f.label, f.kind, f.text, f.by, f.date, f.doneDate) && Object.hasOwn(ISSUE_STATUS, f.status))
     && list(s.items, (i) => str(i.id, i.name) && qty(i.min))
-    && list(s.requests, (q) => str(q.id, q.room, q.label, q.date, q.other) && list(q.lines, (l) => str(l.item) && qty(l.qty)))
-    && list(s.moves, (m) => str(m.id, m.item, m.date) && Object.hasOwn(MOVE_TYPES, m.type) && qty(m.qty))
-    && list(s.log, (l) => str(l.room, l.date, l.text));
+    && list(s.requests, (q) => str(q.id, q.base, q.room, q.label, q.date, q.other) && list(q.lines, (l) => str(l.item) && qty(l.qty)))
+    && list(s.moves, (m) => str(m.id, m.item, m.date) && Object.hasOwn(MOVE_TYPES, m.type) && qty(m.qty));
 }

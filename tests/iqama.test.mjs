@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyState, clean, findRoom, roomRange, countRooms, stock, movementTotals, parseRooms, toCsv, isValidState } from '../iqama/core.js';
+import { snapshot, diff, mergeRemote, allowedChange, emptyState, clean, findRoom, roomRange, countRooms, stock, movementTotals, parseRooms, toCsv, isValidState } from '../iqama/core.js';
 
 const move = (id, type, qty, date, ts = 0, item = 'pillow') => ({ id, item, type, qty, date, ts });
 
@@ -28,9 +28,12 @@ test('رصيد المخزن: جرد ثم دخول وخروج حسب التاري
   const moves = [move('c', 'out', 3, '2027-01-03'), move('a', 'count', 10, '2027-01-01'), move('b', 'in', 5, '2027-01-02')];
   assert.equal(stock(moves).balance.pillow, 12);
   assert.equal(stock(moves).after.b, 15);
-  assert.ok(stock(moves).ok);
+  assert.equal(stock(moves).negatives, 0);
   // خروج بتاريخ سابق لأي دخول مرفوض
-  assert.ok(!stock([...moves, move('d', 'out', 1, '2026-12-31')]).ok);
+  assert.ok(!allowedChange(moves, [...moves, move('d', 'out', 1, '2026-12-31')]));
+  // رصيد سالب قديم (جهازان دون إنترنت) لا يمنع تسجيل الدخول بعده
+  const bad = [move('x', 'out', 1, '2027-01-01')];
+  assert.ok(allowedChange(bad, [...bad, move('y', 'in', 5, '2027-01-02')]));
   assert.deepEqual(movementTotals(moves, '2027-01-02', '2027-01-02').pillow, { in: 5, out: 0 });
 });
 
@@ -50,4 +53,24 @@ test('التحقق من النسخة الاحتياطية', () => {
   assert.ok(isValidState(emptyState()));
   assert.ok(!isValidState({ ...emptyState(), rooms: [{ status: 'x' }] }));
   assert.ok(!isValidState(null));
+});
+
+test('المزامنة ترفع المتغيّر والمحذوف فقط', () => {
+  const db = emptyState();
+  const shadow = snapshot(db);
+  assert.deepEqual(diff(shadow, db), { sets: [], dels: [] });
+  db.bases.pop();
+  db.items[0].min = 3;
+  const { sets, dels } = diff(shadow, db);
+  assert.deepEqual(sets.map(([c, id]) => [c, id]), [['items', 'pillow']]);
+  assert.deepEqual(dels, [['bases', 'b2']]);
+});
+
+test('دمج القادم من السحابة في مكانه', () => {
+  const a = { id: 'a', n: 1 };
+  const list = [a, { id: 'b', n: 2 }];
+  assert.ok(mergeRemote(list, [{ id: 'a', n: 5 }, { id: 'c', n: 3 }]));
+  assert.equal(list[0], a);
+  assert.deepEqual(list, [{ id: 'a', n: 5 }, { id: 'c', n: 3 }]);
+  assert.ok(!mergeRemote(list, [{ n: 5, id: 'a' }, { id: 'c', n: 3 }]));
 });

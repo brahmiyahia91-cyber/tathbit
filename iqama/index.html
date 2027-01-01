@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
-<meta name="theme-color" content="#f1f5f9">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.googleapis.com">
+<meta name="theme-color" content="#6f4526">
 <meta name="description" content="إدارة الإقامة: الغرف والطلبات والمخزن.">
 <title>إدارة الإقامة — الغرف والمخزن</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -17,17 +17,21 @@
   <header class="topbar">
     <div class="brand">
       <img src="icons/icon.svg" alt="" width="48" height="48">
-      <div><h1>إدارة الإقامة</h1><p>الغرف والطلبات والمخزن في مكان واحد</p></div>
+      <div><h1>إدارة الإقامة</h1><p>الغرف والأعطال والمخزن</p></div>
     </div>
-    <button id="printBtn" type="button" class="btn ghost">طباعة</button>
+    <div class="head-tools">
+      <div class="chip"><span id="syncDot" class="sync-dot"></span><span id="syncText"></span></div>
+      <button id="printBtn" type="button" class="btn ghost" aria-label="طباعة">🖨</button>
+    </div>
   </header>
 
-  <nav class="tabs" aria-label="الأقسام">
-    <button type="button" data-tab="home">الرئيسية</button>
-    <button type="button" data-tab="rooms">الغرف</button>
-    <button type="button" data-tab="requests">الطلبات <span id="pendingCount" class="badge" hidden></span></button>
-    <button type="button" data-tab="store">المخزن <span id="lowCount" class="badge" hidden></span></button>
-    <button type="button" data-tab="settings">الإعدادات</button>
+  <nav id="tabs" class="tabs" aria-label="الأقسام">
+    <button type="button" data-tab="home"><i>🏠</i>الرئيسية</button>
+    <button type="button" data-tab="rooms"><i>🛏</i>الغرف</button>
+    <button type="button" data-tab="issues"><i>🛠</i>الأعطال <span id="issueCount" class="badge" hidden></span></button>
+    <button type="button" data-tab="requests"><i>📝</i>الطلبات <span id="pendingCount" class="badge" hidden></span></button>
+    <button type="button" data-tab="store"><i>📦</i>المخزن <span id="lowCount" class="badge" hidden></span></button>
+    <button type="button" data-tab="settings"><i>⚙️</i>الإعدادات</button>
   </nav>
 
   <p id="printTitle" class="print-only"></p>
@@ -37,6 +41,7 @@
 <dialog id="dialog"></dialog>
 <div id="toast" class="toast" role="status" hidden></div>
 <noscript>هذا التطبيق يحتاج إلى JavaScript.</noscript>
+<script src="config.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
