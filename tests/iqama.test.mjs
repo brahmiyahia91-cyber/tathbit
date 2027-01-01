@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { t, setLang, FR } from '../iqama/i18n.js';
-import { STATUSES, MOVE_TYPES, ISSUE_STATUS, FAULT_KINDS, DEFAULT_ITEMS, snapshot, diff, mergeRemote, allowedChange, emptyState, clean, findRoom, roomRange, countRooms, stock, movementTotals, parseRooms, toCsv, isValidState } from '../iqama/core.js';
+import { rotation, changeover, STATUSES, MOVE_TYPES, ISSUE_STATUS, FAULT_KINDS, DEFAULT_ITEMS, snapshot, diff, mergeRemote, allowedChange, emptyState, clean, findRoom, roomRange, countRooms, stock, movementTotals, parseRooms, toCsv, isValidState } from '../iqama/core.js';
 
 const move = (id, type, qty, date, ts = 0, item = 'pillow') => ({ id, item, type, qty, date, ts });
 
@@ -100,4 +100,17 @@ test('كل نص في الواجهة له ترجمة فرنسية', () => {
   assert.equal(t`${n} غرفة`, '3 chambre(s)');
   setLang('ar');
   assert.equal(t`${n} غرفة`, '3 غرفة');
+});
+
+test('نظام 4 أسابيع: الفوج الحاضر وموعد التبديل', () => {
+  const anchor = '2027-01-01';
+  assert.deepEqual(rotation(anchor, '2027-01-01'), { team: 0, changeDay: true, since: '2027-01-01', next: '2027-01-29', daysLeft: 28 });
+  assert.equal(rotation(anchor, '2027-01-28').team, 0);
+  assert.equal(rotation(anchor, '2027-01-29').team, 1);
+  assert.equal(rotation(anchor, '2027-02-26').team, 0);
+  // تاريخ مرجعي في المستقبل
+  assert.equal(rotation(anchor, '2026-12-31').team, 1);
+  assert.equal(rotation('', '2027-01-01'), null);
+  assert.deepEqual(changeover(anchor, '2027-01-27'), { date: '2027-01-29', daysLeft: 2, leaving: 0, arriving: 1 });
+  assert.deepEqual(changeover(anchor, '2027-01-29'), { date: '2027-01-29', daysLeft: 0, leaving: 0, arriving: 1 });
 });

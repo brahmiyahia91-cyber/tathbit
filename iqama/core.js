@@ -53,6 +53,32 @@ export function roomRange(prefix, from, to) {
   return Array.from({ length: end - start + 1 }, (_, i) => clean(prefix) + String(start + i).padStart(width, '0'));
 }
 
+// ---------- نظام 4 أسابيع ----------
+export const ROTATION_DAYS = 28;
+const dayNumber = (date) => (/^\d{4}-\d{2}-\d{2}$/.test(date ?? '') ? Date.parse(date) / 86400000 : NaN);
+const isoDay = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
+
+// anchor: يوم وصول الفوج أ (أي يوم وصول سابق أو قادم). team: 0 = أ ، 1 = ب
+export function rotation(anchor, today) {
+  const start = dayNumber(anchor);
+  const now = dayNumber(today);
+  if (Number.isNaN(start) || Number.isNaN(now)) return null;
+  const period = Math.floor((now - start) / ROTATION_DAYS);
+  const since = start + period * ROTATION_DAYS;
+  return { team: ((period % 2) + 2) % 2, changeDay: since === now, since: isoDay(since), next: isoDay(since + ROTATION_DAYS), daysLeft: since + ROTATION_DAYS - now };
+}
+
+// التبديل المطلوب تحضيره: تبديل اليوم إن كان اليوم يوم تبديل، وإلا القادم
+export function changeover(anchor, today) {
+  const r = rotation(anchor, today);
+  if (!r) return null;
+  return r.changeDay
+    ? { date: r.since, daysLeft: 0, leaving: 1 - r.team, arriving: r.team }
+    : { date: r.next, daysLeft: r.daysLeft, leaving: r.team, arriving: 1 - r.team };
+}
+
+export const residents = (room) => [room.occupant || '', room.occupant2 || ''];
+
 export function countRooms(rooms) {
   const out = { total: rooms.length, empty: 0 };
   for (const key of Object.keys(STATUSES)) out[key] = 0;
@@ -140,7 +166,7 @@ export function movementTotals(moves, from, to) {
 }
 
 // ---------- الاستيراد من إكسل ----------
-// الأعمدة: القاعدة، البلوك، رقم الغرفة، الشركة، الحالة، المقيم
+// الأعمدة: القاعدة، البلوك، رقم الغرفة، الشركة، الحالة، مقيم الفوج أ، مقيم الفوج ب
 // statusNames: أسماء إضافية للحالات (الفرنسية). الأخطاء: [رقم السطر، النوع، القيمة]
 export function parseRooms(textIn, bases, statusNames = {}) {
   const rows = [];
@@ -148,14 +174,14 @@ export function parseRooms(textIn, bases, statusNames = {}) {
   textIn.split(/\r?\n/).forEach((line, i) => {
     if (!line.trim()) return;
     const sep = line.includes('\t') ? '\t' : line.includes(';') ? ';' : ',';
-    const [base = '', block = '', num = '', company = '', status = '', occupant = ''] = line.split(sep).map(clean);
+    const [base = '', block = '', num = '', company = '', status = '', occupant = '', occupant2 = ''] = line.split(sep).map(clean);
     if (i === 0 && (base === 'القاعدة' || (sameText(base, 'base') && !/\d/.test(num)))) return;
     const found = bases.find((b) => sameText(b.name, base));
-    const key = status ? Object.keys(STATUSES).find((k) => STATUSES[k] === status || sameText(statusNames[k] ?? '', status)) : occupant ? 'occupied' : 'ready';
+    const key = status ? Object.keys(STATUSES).find((k) => STATUSES[k] === status || sameText(statusNames[k] ?? '', status)) : occupant || occupant2 ? 'occupied' : 'ready';
     if (!found) errors.push([i + 1, 'base', base]);
     else if (!block || !num) errors.push([i + 1, 'room', '']);
     else if (!key) errors.push([i + 1, 'status', status]);
-    else rows.push({ base: found.id, block, num, company, status: key, occupant, given: Boolean(status || occupant) });
+    else rows.push({ base: found.id, block, num, company, status: key, occupant, occupant2, given: Boolean(status || occupant || occupant2) });
   });
   return { rows, errors };
 }
@@ -173,12 +199,13 @@ export function isValidState(s) {
   // المعرّف يصبح اسم مستند في السحابة، فلا يُقبل فيه إلا حروف وأرقام وشرطات
   const list = (x, test) => Array.isArray(x) && x.every((e) => e && typeof e === 'object' && /^[\w-]{1,64}$/.test(e.id) && test(e));
   const str = (...v) => v.every((x) => typeof x === 'string');
+  const optional = (x) => x === undefined || typeof x === 'string';
   const qty = (n) => Number.isInteger(n) && n >= 0;
   return !!s && s.v === 1
     && list(s.bases, (b) => str(b.id, b.name))
-    && list(s.companies, (c) => str(c.id, c.name))
+    && list(s.companies, (c) => str(c.id, c.name) && optional(c.rotation))
     && s.bases.length > 0
-    && list(s.rooms, (r) => str(r.id, r.base, r.block, r.num, r.company, r.occupant, r.note) && Object.hasOwn(STATUSES, r.status)
+    && list(s.rooms, (r) => str(r.id, r.base, r.block, r.num, r.company, r.occupant, r.note) && Object.hasOwn(STATUSES, r.status) && optional(r.occupant2)
       && Array.isArray(r.history) && r.history.every((l) => str(l?.date, l?.text)))
     && list(s.issues, (f) => str(f.id, f.base, f.room, f.label, f.kind, f.text, f.by, f.date, f.doneDate) && Object.hasOwn(ISSUE_STATUS, f.status))
     && list(s.items, (i) => str(i.id, i.name) && qty(i.min))

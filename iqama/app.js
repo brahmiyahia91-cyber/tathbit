@@ -1,6 +1,6 @@
 import {
   STATUSES, EMPTY_STATUSES, MOVE_TYPES, FAULT_KINDS, ISSUE_STATUS, emptyState, clean, sameText, findRoom, compareText, roomRange,
-  countRooms, sortMoves, stock, allowedChange, movementTotals, parseRooms, toCsv, isValidState,
+  countRooms, sortMoves, ROTATION_DAYS, rotation, changeover, residents, stock, allowedChange, movementTotals, parseRooms, toCsv, isValidState,
 } from './core.js';
 import { t, setLang, LANGS, FR } from './i18n.js';
 import { startSync } from './sync.js';
@@ -51,7 +51,7 @@ function h(tag, attrs, ...children) {
     else if (v === true) el.setAttribute(k, '');
     else if (v !== false && v != null) el.setAttribute(k, v);
   }
-  el.append(...children.flat().filter((c) => c != null && c !== false));
+  el.append(...children.flat(Infinity).filter((c) => c != null && c !== false));
   return el;
 }
 const btn = (label, onclick, cls = 'ghost', attrs = {}) => h('button', { type: 'button', class: `btn ${cls}`, onclick, ...attrs }, label);
@@ -113,6 +113,13 @@ const companyName = (id) => db.companies.find((c) => c.id === id)?.name ?? t('ب
 const itemName = (id) => t(db.items.find((i) => i.id === id)?.name ?? id);
 const roomById = (id) => db.rooms.find((r) => r.id === id);
 const roomLabel = (r) => `${r.num} — ${r.block}`;
+const companyById = (id) => db.companies.find((c) => c.id === id);
+const teamName = (team) => (team === 0 ? t('الفوج أ') : t('الفوج ب'));
+// من في الغرفة هذه الأيام؟ null إن لم يُحدَّد تاريخ التبديل للشركة
+const presentNow = (room) => {
+  const r = rotation(companyById(room.company)?.rotation, today());
+  return r && { team: r.team, name: residents(room)[r.team] };
+};
 const multiBase = () => db.bases.length > 1;
 const sortedBases = () => [...db.bases].sort((a, b) => compareText(a.name, b.name));
 const inBase = (list) => list.filter((x) => x.base === ui.base);
@@ -183,6 +190,18 @@ function renderHome() {
     tile(t('أصناف قاربت على النفاد'), low.length, low.length ? 'warn' : '', () => go('store', { storeTab: 'stock' }))));
   if (low.length) parts.push(h('p', { class: 'alert' }, t`تنبيه المخزن: ${low.map((i) => t(i.name)).join(t('، '))}`));
 
+  const changes = changeovers(ui.base);
+  const noDate = db.companies.filter((co) => !rotation(co.rotation, today()) && rooms.some((r) => r.company === co.id && r.status === 'occupied'));
+  if (changes.length || noDate.length) {
+    parts.push(panel(t('🔄 تبديل الأفواج (كل 4 أسابيع)'),
+      changes.map(({ company, next, list }) => h('div', { class: `change${next.daysLeft <= 3 ? ' soon' : ''}` },
+        h('div', null, h('strong', null, company.name), h('small', null, t`الحاضر: ${teamName(next.daysLeft ? next.leaving : next.arriving)} · التبديل ${next.date}`)),
+        h('b', null, next.daysLeft ? t`بعد ${next.daysLeft} يوم` : t('اليوم')),
+        btn(t`القائمة (${list.length})`, () => changeDialog(company, next, list), 'ghost small'))),
+      noDate.length > 0 && h('p', { class: 'hint' }, t`حدّد يوم التبديل لـ: ${noDate.map((co) => co.name).join(t('، '))} `,
+        h('button', { type: 'button', class: 'link', onclick: () => { ui.open.add('companies'); go('settings'); } }, t('من الإعدادات')))));
+  }
+
   const summaryRows = (groups) => groups.map(([name, list, open]) => {
     const n = countRooms(list);
     return [h('button', { type: 'button', class: 'link', onclick: open }, name), n.total, n.occupied, n.ready, n.needs, n.repair, n.unusable];
@@ -212,7 +231,7 @@ function filteredRooms() {
     && (!ui.block || r.block === ui.block)
     && (!ui.company || r.company === (ui.company === 'none' ? '' : ui.company))
     && (!ui.status || (ui.status === 'empty' ? r.status !== 'occupied' : r.status === ui.status))
-    && (!q || `${r.num} ${r.block} ${r.occupant}`.toLowerCase().includes(q))));
+    && (!q || `${r.num} ${r.block} ${residents(r).join(' ')}`.toLowerCase().includes(q))));
 }
 
 function renderRooms() {
@@ -244,6 +263,7 @@ function renderRooms() {
             },
           }, h('strong', null, r.num), h('span', null, t(STATUSES[r.status])),
           h('small', null, ui.group === 'company' ? r.block : companyName(r.company)),
+          r.status === 'occupied' && h('small', { class: 'who' }, presentNow(r)?.name || residents(r).filter(Boolean).join(' / ')),
           hasIssue(r.id) ? h('i', { class: 'dot', title: t('عليها بلاغ عطل') }, '🛠') : pending.has(r.id) && h('i', { class: 'dot', title: t('لديها طلب منتظر') }, '!')))));
       }),
       ...(rooms.length ? [] : [emptyNote(inBase(db.rooms).length ? t('لا توجد غرف مطابقة') : t('لم تُضف أي غرفة بعد'))]),
@@ -263,8 +283,8 @@ function renderRooms() {
       btn(t('+ إضافة غرف'), addRooms, 'primary'),
       btn(ui.selecting ? t('إنهاء التحديد') : t('تعديل جماعي'), () => { ui.selecting = !ui.selecting; ui.selected.clear(); render(); }),
       btn(t('لصق من إكسل'), importRooms),
-      btn(t('تصدير'), () => exportCsv('rooms', [[t('القاعدة'), t('البلوك'), t('رقم الغرفة'), t('الشركة'), t('الحالة'), t('المقيم'), t('ملاحظة'), t('آخر تغيير')],
-        ...filteredRooms().map((r) => [baseName(r.base), r.block, r.num, r.company ? companyName(r.company) : '', t(STATUSES[r.status]), r.occupant, r.note, r.since])]))));
+      btn(t('تصدير'), () => exportCsv('rooms', [[t('القاعدة'), t('البلوك'), t('رقم الغرفة'), t('الشركة'), t('الحالة'), teamName(0), teamName(1), t('الحاضر الآن'), t('ملاحظة'), t('آخر تغيير')],
+        ...filteredRooms().map((r) => [baseName(r.base), r.block, r.num, r.company ? companyName(r.company) : '', t(STATUSES[r.status]), ...residents(r), presentNow(r)?.name ?? '', r.note, r.since])]))));
   const selection = ui.selecting && h('div', { class: 'alert sticky' }, h('b', { id: 'selCount' }),
     btn(t('تغيير الحالة أو الشركة'), bulkEdit, 'primary'), btn(t('حذف'), bulkDelete, 'danger'));
   draw();
@@ -297,7 +317,7 @@ function addRooms() {
     let added = 0;
     for (const num of nums) {
       if (findRoom(db.rooms, base.value, name, num)) continue;
-      db.rooms.push({ id: uid(), base: base.value, block: name, num, company: company.value, status: status.value, occupant: '', note: '', since: today(), history: [] });
+      db.rooms.push({ id: uid(), base: base.value, block: name, num, company: company.value, status: status.value, occupant: '', occupant2: '', note: '', since: today(), history: [] });
       added++;
     }
     save();
@@ -312,9 +332,9 @@ const importError = ([line, kind, value]) => ({
 })[kind];
 
 function importRooms() {
-  const area = h('textarea', { rows: 8, required: true, placeholder: t('Base 1\tBlock E\tb820\tاسم الشركة\tمشغولة\tاسم المقيم'), dir: 'auto' });
+  const area = h('textarea', { rows: 8, required: true, placeholder: t('Base 1\tBlock E\tb820\tاسم الشركة\tمشغولة\tمقيم الفوج أ\tمقيم الفوج ب'), dir: 'auto' });
   openDialog(t('لصق من إكسل'), [
-    h('p', { class: 'hint' }, t`انسخ الأعمدة بهذا الترتيب: القاعدة، البلوك، رقم الغرفة، الشركة، الحالة، المقيم. الثلاثة الأخيرة اختيارية. الحالات: ${Object.values(STATUSES).map((n) => t(n)).join(t('، '))}. الغرفة الموجودة تُحدَّث.`),
+    h('p', { class: 'hint' }, t`انسخ الأعمدة بهذا الترتيب: القاعدة، البلوك، رقم الغرفة، الشركة، الحالة، مقيم الفوج أ، مقيم الفوج ب. الأربعة الأخيرة اختيارية. الحالات: ${Object.values(STATUSES).map((n) => t(n)).join(t('، '))}. الغرفة الموجودة تُحدَّث.`),
     area,
   ], () => {
     const { rows, errors } = parseRooms(area.value, db.bases, Object.fromEntries(Object.entries(STATUSES).map(([k, name]) => [k, FR[name]])));
@@ -328,9 +348,10 @@ function importRooms() {
       }
       const old = findRoom(db.rooms, row.base, row.block, row.num);
       const occupant = row.status === 'occupied' ? row.occupant : '';
+      const occupant2 = row.status === 'occupied' ? row.occupant2 : '';
       // الخانة الفارغة لا تغيّر ما هو مسجل
-      if (old) applyRoom(old, { status: given ? row.status : old.status, company: row.company ? company : old.company, occupant: occupant || old.occupant });
-      else db.rooms.push({ id: uid(), ...row, company, occupant, note: '', since: today(), history: [] });
+      if (old) applyRoom(old, { status: given ? row.status : old.status, company: row.company ? company : old.company, occupant: occupant || old.occupant, occupant2: occupant2 || old.occupant2 || '' });
+      else db.rooms.push({ id: uid(), ...row, company, occupant, occupant2, note: '', since: today(), history: [] });
     }
     save();
     toast(t`تم استيراد ${rows.length} غرفة`);
@@ -342,9 +363,12 @@ function applyRoom(room, next) {
   const changes = [];
   if (next.status && next.status !== room.status) { changes.push(t`الحالة: ${t(STATUSES[room.status])} ← ${t(STATUSES[next.status])}`); room.since = today(); }
   if (next.company !== undefined && next.company !== room.company) changes.push(t`الشركة: ${companyName(next.company)}`);
-  if (next.occupant !== undefined && next.occupant !== room.occupant) changes.push(next.occupant ? t`المقيم: ${next.occupant}` : t`مغادرة: ${room.occupant}`);
+  for (const [key, team] of [['occupant', 0], ['occupant2', 1]]) {
+    const before = room[key] || '';
+    if (next[key] !== undefined && next[key] !== before) changes.push(`${teamName(team)} — ${next[key] ? t`المقيم: ${next[key]}` : t`مغادرة: ${before}`}`);
+  }
   Object.assign(room, next);
-  if (room.status !== 'occupied') room.occupant = '';
+  if (room.status !== 'occupied') { room.occupant = ''; room.occupant2 = ''; }
   if (changes.length) logRoom(room, changes.join(' · '));
 }
 
@@ -355,9 +379,12 @@ function editRoom(room) {
   const base = select(baseOptions(), room.base);
   const company = select(companyOptions(), room.company);
   const occupant = input({ value: room.occupant, placeholder: t('الاسم (اختياري)') });
+  const occupant2 = input({ value: room.occupant2 || '', placeholder: t('الاسم (اختياري)') });
+  const present = presentNow(room);
+  const teamField = (team, control) => field(present?.team === team ? `${teamName(team)} — ${t('حاضر الآن')} ✅` : teamName(team), control, 'wide');
   const note = h('textarea', { rows: 2, placeholder: t('مثلاً: المكيف معطل') });
   note.value = room.note;
-  const occField = field(t('اسم المقيم'), occupant, 'wide');
+  const occField = h('div', { class: 'fields wide' }, teamField(0, occupant), teamField(1, occupant2));
   const choices = h('div', { class: 'choices', role: 'group', 'aria-label': t('حالة الغرفة') }, statusOptions().map(([k, label]) => h('button', {
     type: 'button', class: `b-${k}`, 'aria-pressed': String(k === status),
     onclick: (e) => {
@@ -389,7 +416,7 @@ function editRoom(room) {
     const next = { num: clean(num.value), block: clean(block.value), base: base.value };
     if (!next.num || !next.block) return false;
     if (findRoom(db.rooms, next.base, next.block, next.num, room.id)) { toast(t('هذا الرقم موجود في نفس البلوك')); return false; }
-    applyRoom(room, { ...next, status, company: company.value, occupant: clean(occupant.value), note: note.value.trim() });
+    applyRoom(room, { ...next, status, company: company.value, occupant: clean(occupant.value), occupant2: clean(occupant2.value), note: note.value.trim() });
     save();
   });
 }
@@ -588,6 +615,39 @@ function renderStore() {
   ];
 }
 
+// ---------- تبديل الأفواج ----------
+// لكل شركة: موعد التبديل والغرف المعنية به
+function changeovers(base) {
+  return db.companies.map((company) => {
+    const next = changeover(company.rotation, today());
+    const list = next ? sortRooms(db.rooms.filter((r) => r.base === base && r.company === company.id && r.status === 'occupied' && residents(r).some(Boolean))) : [];
+    return { company, next, list };
+  }).filter((c) => c.list.length).sort((a, b) => a.next.daysLeft - b.next.daysLeft);
+}
+
+const LINEN = ['sheet', 'pillowcase', 'towel-l', 'towel-s'];
+
+function changeDialog(company, next, list) {
+  const rows = list.map((r) => [roomLabel(r), residents(r)[next.leaving] || '—', residents(r)[next.arriving] || '—']);
+  const arriving = list.filter((r) => residents(r)[next.arriving]).length;
+  const { balance } = stock(db.moves);
+  const items = db.items.filter((i) => LINEN.includes(i.id));
+  const text = [t`تبديل ${company.name} — ${baseName(ui.base)} — ${next.date}`, ...rows.map(([room, out, come]) => `${room}: ${out} ← ${come}`)].join('\n');
+  openDialog(t`تبديل ${company.name}`, [
+    h('p', { class: 'hint' }, t`يوم التبديل: ${next.date}`),
+    table([t('الغرفة'), t('يغادر'), t('يصل')], rows),
+    arriving > 0 && items.length > 0 && [h('h2', { class: 'sub' }, t`للتحضير (قطعة لكل واصل: ${arriving})`),
+      table([t('الصنف'), t('المطلوب'), t('في المخزن'), t('الناقص')], items.map((i) => [t(i.name), arriving, balance[i.id] ?? 0, Math.max(0, arriving - (balance[i.id] ?? 0)) || '—']))],
+    h('div', { class: 'row tools' }, btn(t('نسخ'), () => copyText(text), 'primary'),
+      btn(t('تصدير'), () => exportCsv('changeover', [[t('الغرفة'), t('يغادر'), t('يصل')], ...rows]))),
+  ]);
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast(t('تم النسخ')); }
+  catch { toast(t('تعذّر النسخ على هذا الجهاز')); }
+}
+
 // ---------- تقرير اليوم ----------
 // بلا أسماء المقيمين: التقرير يخرج من التطبيق
 function reportText() {
@@ -598,6 +658,7 @@ function reportText() {
       Object.entries(STATUSES).filter(([k]) => k !== 'occupied').map(([k, name]) => `${t(name)}: ${c[k]}`).join(' · '));
     const faults = db.issues.filter((f) => f.base === base.id && f.status !== 'done');
     if (faults.length) lines.push(t`أعطال لم تُصلَح (${faults.length}):`, ...faults.map((f) => `- ${f.urgent ? '⚠️ ' : ''}${f.label}: ${t(f.kind)} — ${f.text} (${t(ISSUE_STATUS[f.status])})`));
+    for (const { company, next, list } of changeovers(base.id)) lines.push(t`🔄 تبديل ${company.name}: ${next.date} (${list.length} غرفة)`);
     const requests = db.requests.filter((q) => q.base === base.id && q.status === 'pending');
     if (requests.length) lines.push(t`طلبات منتظرة (${requests.length}):`, ...requests.map((q) => `- ${q.label}: ${linesText(q)}`));
   }
@@ -708,7 +769,7 @@ function syncPanel() {
 function renderSettings() {
   return [
     syncPanel(),
-    nameList('companies', t('الشركات المتعاقدة'), db.companies, { add: {}, used: (c) => db.rooms.some((r) => r.company === c.id) }),
+    nameList('companies', t('الشركات المتعاقدة'), db.companies, { add: { rotation: '' }, extra: (c) => field(t('يوم وصول الفوج أ'), input({ type: 'date', value: c.rotation || '', onchange: (e) => { c.rotation = e.target.value; save(); toast(t('حُفظ')); } }), 'anchor'), used: (c) => db.rooms.some((r) => r.company === c.id) }),
     nameList('bases', t('القواعد (Base)'), db.bases, { add: {}, remove: removeBase, sorted: sortedBases }),
     panel(t('النسخ الاحتياطي'),
       h('p', { class: 'hint' }, config ? t('احفظ نسخة من حين لآخر تحسباً لحذف بالخطأ.') : t('البيانات محفوظة على هذا الجهاز فقط. احفظ نسخة كل أسبوع وأرسلها إلى بريدك.')),

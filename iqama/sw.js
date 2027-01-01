@@ -1,5 +1,5 @@
 // يعمل التطبيق دون إنترنت. الشبكة أولاً حتى تصل التحديثات فوراً، والمحفوظ عند انقطاعها.
-const SHELL = 'iqama-shell-v4';
+const SHELL = 'iqama-shell-v5';
 const FILES = [
   './', 'index.html', 'style.css', 'app.js', 'core.js', 'i18n.js', 'sync.js', 'config.js', 'manifest.webmanifest',
   'vendor/firebase-app-compat.js', 'vendor/firebase-auth-compat.js', 'vendor/firebase-firestore-compat.js',
