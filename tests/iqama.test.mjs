@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { emptyState, clean, findRoom, roomRange, countRooms, stock, movementTotals, parseRooms, toCsv, isValidState } from '../iqama/core.js';
+
+const move = (id, type, qty, date, ts = 0, item = 'pillow') => ({ id, item, type, qty, date, ts });
+
+test('الأرقام المشرقية ونطاق الغرف', () => {
+  assert.equal(clean('  b٨٢٠ '), 'b820');
+  assert.deepEqual(roomRange('b', '801', '803'), ['b801', 'b802', 'b803']);
+  assert.deepEqual(roomRange('', '001', ''), ['001']);
+  assert.equal(roomRange('', '10', '5'), null);
+  assert.equal(roomRange('', '1', '900'), null);
+});
+
+test('الغرفة مميزة بالقاعدة والبلوك والرقم', () => {
+  const rooms = [{ id: 'x', base: 'b1', block: 'Block E', num: 'b820' }];
+  assert.ok(findRoom(rooms, 'b1', 'block e', 'B820'));
+  assert.ok(!findRoom(rooms, 'b2', 'Block E', 'b820'));
+  assert.ok(!findRoom(rooms, 'b1', 'Block E', 'b820', 'x'));
+});
+
+test('عدّ الغرف: الفارغة تشمل الصيانة وغير الصالحة', () => {
+  const c = countRooms(['occupied', 'ready', 'needs', 'repair', 'unusable'].map((status) => ({ status })));
+  assert.deepEqual([c.total, c.occupied, c.empty, c.needs], [5, 1, 4, 1]);
+});
+
+test('رصيد المخزن: جرد ثم دخول وخروج حسب التاريخ', () => {
+  const moves = [move('c', 'out', 3, '2027-01-03'), move('a', 'count', 10, '2027-01-01'), move('b', 'in', 5, '2027-01-02')];
+  assert.equal(stock(moves).balance.pillow, 12);
+  assert.equal(stock(moves).after.b, 15);
+  assert.ok(stock(moves).ok);
+  // خروج بتاريخ سابق لأي دخول مرفوض
+  assert.ok(!stock([...moves, move('d', 'out', 1, '2026-12-31')]).ok);
+  assert.deepEqual(movementTotals(moves, '2027-01-02', '2027-01-02').pillow, { in: 5, out: 0 });
+});
+
+test('اللصق من إكسل', () => {
+  const { bases } = emptyState();
+  const ok = parseRooms('القاعدة\tالبلوك\tرقم الغرفة\nbase 1\tBlock E\tb820\tشركة\t\tأحمد\nBase 2;Block A;101', bases);
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual(ok.rows.map((r) => [r.base, r.num, r.status]), [['b1', 'b820', 'occupied'], ['b2', '101', 'ready']]);
+  assert.equal(parseRooms('Base 9,A,1\nBase 1,A,1,,خطأ', bases).errors.length, 2);
+});
+
+test('التصدير يعطّل المعادلات', () => {
+  assert.equal(toCsv([['=1+1', 'a;b', 'x"y']]), '\ufeff\'=1+1;"a;b";"x""y"');
+});
+
+test('التحقق من النسخة الاحتياطية', () => {
+  assert.ok(isValidState(emptyState()));
+  assert.ok(!isValidState({ ...emptyState(), rooms: [{ status: 'x' }] }));
+  assert.ok(!isValidState(null));
+});

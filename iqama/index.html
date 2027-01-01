@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<meta name="theme-color" content="#f1f5f9">
+<meta name="description" content="إدارة الإقامة: الغرف والطلبات والمخزن.">
+<title>إدارة الإقامة — الغرف والمخزن</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon.svg" alt="" width="48" height="48">
+      <div><h1>إدارة الإقامة</h1><p>الغرف والطلبات والمخزن في مكان واحد</p></div>
+    </div>
+    <button id="printBtn" type="button" class="btn ghost">طباعة</button>
+  </header>
+
+  <nav class="tabs" aria-label="الأقسام">
+    <button type="button" data-tab="home">الرئيسية</button>
+    <button type="button" data-tab="rooms">الغرف</button>
+    <button type="button" data-tab="requests">الطلبات <span id="pendingCount" class="badge" hidden></span></button>
+    <button type="button" data-tab="store">المخزن <span id="lowCount" class="badge" hidden></span></button>
+    <button type="button" data-tab="settings">الإعدادات</button>
+  </nav>
+
+  <p id="printTitle" class="print-only"></p>
+  <main id="view"></main>
+</div>
+
+<dialog id="dialog"></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<noscript>هذا التطبيق يحتاج إلى JavaScript.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
