@@ -1,12 +1,13 @@
 // المزامنة عبر Firebase: كل سجل مستند مستقل، فلا يمسح تعديلُ جهازٍ تعديلَ جهازٍ آخر على غرفة أخرى.
 import { COLLECTIONS, snapshot, diff, mergeRemote } from './core.js';
+import { t } from './i18n.js';
 
 const SDK = ['app', 'auth', 'firestore'].map((n) => `vendor/firebase-${n}-compat.js`);
 const script = (src) => new Promise((resolve, reject) => {
   const el = document.createElement('script');
   el.src = src;
   el.onload = resolve;
-  el.onerror = () => reject(new Error(`تعذّر تحميل ${src}`));
+  el.onerror = () => reject(new Error(t`تعذّر تحميل ${src}`));
   document.head.append(el);
 });
 
@@ -29,8 +30,8 @@ export async function startSync(config, hooks) {
 
   const fail = (e) => {
     hooks.error(e.code === 'permission-denied'
-      ? 'هذا الحساب غير مسموح له. أضف بريده في قواعد Firebase.'
-      : `خطأ في المزامنة: ${e.code ?? e.message}`);
+      ? t('هذا الحساب غير مسموح له. أضف بريده في قواعد Firebase.')
+      : t`خطأ في المزامنة: ${e.code ?? e.message}`);
   };
 
   // يرفع ما تغيّر فقط؛ الكتابة تُحفظ محلياً فوراً وتصل للسحابة عند توفر الإنترنت
@@ -96,7 +97,7 @@ export async function startSync(config, hooks) {
       ready = false; // لا يُرفع شيء قبل وصول أول نسخة من كل المجموعات
       listen();
     } catch (e) {
-      if (e.code === 'unavailable') hooks.error('أول تسجيل دخول على هذا الجهاز يحتاج إلى الإنترنت.');
+      if (e.code === 'unavailable') hooks.error(t('أول تسجيل دخول على هذا الجهاز يحتاج إلى الإنترنت.'));
       else fail(e);
     }
   });
@@ -114,7 +115,7 @@ export async function startSync(config, hooks) {
     push,
     async login(email, password) {
       try { await auth.signInWithEmailAndPassword(email, password); }
-      catch (e) { hooks.error(AUTH_ERRORS[e.code] ?? `تعذّر الدخول: ${e.code}`); }
+      catch (e) { hooks.error(AUTH_ERRORS[e.code] ? t(AUTH_ERRORS[e.code]) : t`تعذّر الدخول: ${e.code}`); }
     },
     // الخروج يمسح نسخة البيانات من الجهاز؛ تبقى كاملة في السحابة
     async logout() {

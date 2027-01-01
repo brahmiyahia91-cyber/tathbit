@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { snapshot, diff, mergeRemote, allowedChange, emptyState, clean, findRoom, roomRange, countRooms, stock, movementTotals, parseRooms, toCsv, isValidState } from '../iqama/core.js';
+import { t, setLang, FR } from '../iqama/i18n.js';
+import { STATUSES, MOVE_TYPES, ISSUE_STATUS, FAULT_KINDS, DEFAULT_ITEMS, snapshot, diff, mergeRemote, allowedChange, emptyState, clean, findRoom, roomRange, countRooms, stock, movementTotals, parseRooms, toCsv, isValidState } from '../iqama/core.js';
 
 const move = (id, type, qty, date, ts = 0, item = 'pillow') => ({ id, item, type, qty, date, ts });
 
@@ -42,7 +44,8 @@ test('اللصق من إكسل', () => {
   const ok = parseRooms('القاعدة\tالبلوك\tرقم الغرفة\nbase 1\tBlock E\tb820\tشركة\t\tأحمد\nBase 2;Block A;101', bases);
   assert.deepEqual(ok.errors, []);
   assert.deepEqual(ok.rows.map((r) => [r.base, r.num, r.status]), [['b1', 'b820', 'occupied'], ['b2', '101', 'ready']]);
-  assert.equal(parseRooms('Base 9,A,1\nBase 1,A,1,,خطأ', bases).errors.length, 2);
+  assert.deepEqual(parseRooms('Base 9,A,1\nBase 1,A,1,,خطأ', bases).errors, [[1, 'base', 'Base 9'], [2, 'status', 'خطأ']]);
+  assert.equal(parseRooms('Base 1,A,1,,Occupée', bases, { occupied: 'Occupée' }).rows[0].status, 'occupied');
 });
 
 test('التصدير يعطّل المعادلات', () => {
@@ -73,4 +76,19 @@ test('دمج القادم من السحابة في مكانه', () => {
   assert.equal(list[0], a);
   assert.deepEqual(list, [{ id: 'a', n: 5 }, { id: 'c', n: 3 }]);
   assert.ok(!mergeRemote(list, [{ n: 5, id: 'a' }, { id: 'c', n: 3 }]));
+});
+
+test('كل نص في الواجهة له ترجمة فرنسية', () => {
+  const src = ['app.js', 'sync.js'].map((f) => readFileSync(new URL(`../iqama/${f}`, import.meta.url), 'utf8')).join('\n');
+  // النصوص المباشرة t('…') والنصوص الثابتة في الصفحة والثوابت
+  const plain = [...src.matchAll(/\bt\('((?:[^'\\]|\\.)*)'\)/g)].map((m) => m[1].replaceAll('\\n', '\n').replaceAll('\\t', '\t'));
+  const html = [...readFileSync(new URL('../iqama/index.html', import.meta.url), 'utf8').matchAll(/data-(?:i|label)="([^"]+)"/g)].map((m) => m[1]);
+  const constants = [...Object.values(STATUSES), ...Object.values(MOVE_TYPES), ...Object.values(ISSUE_STATUS), ...FAULT_KINDS, ...DEFAULT_ITEMS.map(([, n]) => n)];
+  const missing = [...plain, ...html, ...constants].filter((k) => /[\u0600-\u06FF]/.test(k) && !FR[k]);
+  assert.deepEqual(missing, []);
+  setLang('fr');
+  const n = 3;
+  assert.equal(t`${n} غرفة`, '3 chambre(s)');
+  setLang('ar');
+  assert.equal(t`${n} غرفة`, '3 غرفة');
 });

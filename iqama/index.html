@@ -17,21 +17,23 @@
   <header class="topbar">
     <div class="brand">
       <img src="icons/icon.svg" alt="" width="48" height="48">
-      <div><h1>إدارة الإقامة</h1><p>الغرف والأعطال والمخزن</p></div>
+      <div><h1 data-i="إدارة الإقامة">إدارة الإقامة</h1><p data-i="الغرف والأعطال والمخزن">الغرف والأعطال والمخزن</p></div>
     </div>
     <div class="head-tools">
+      <div class="menu-wrap"><button id="langBtn" type="button" class="btn ghost ico" data-label="اللغة" aria-label="اللغة">🌐</button><div class="menu" hidden></div></div>
+      <div class="menu-wrap"><button id="themeBtn" type="button" class="btn ghost ico" data-label="الألوان" aria-label="الألوان">🎨</button><div class="menu" hidden></div></div>
       <div class="chip"><span id="syncDot" class="sync-dot"></span><span id="syncText"></span></div>
-      <button id="printBtn" type="button" class="btn ghost" aria-label="طباعة">🖨</button>
+      <button id="printBtn" type="button" class="btn ghost ico" data-label="طباعة" aria-label="طباعة">🖨</button>
     </div>
   </header>
 
-  <nav id="tabs" class="tabs" aria-label="الأقسام">
-    <button type="button" data-tab="home"><i>🏠</i>الرئيسية</button>
-    <button type="button" data-tab="rooms"><i>🛏</i>الغرف</button>
-    <button type="button" data-tab="issues"><i>🛠</i>الأعطال <span id="issueCount" class="badge" hidden></span></button>
-    <button type="button" data-tab="requests"><i>📝</i>الطلبات <span id="pendingCount" class="badge" hidden></span></button>
-    <button type="button" data-tab="store"><i>📦</i>المخزن <span id="lowCount" class="badge" hidden></span></button>
-    <button type="button" data-tab="settings"><i>⚙️</i>الإعدادات</button>
+  <nav id="tabs" class="tabs" data-label="الأقسام" aria-label="الأقسام">
+    <button type="button" data-tab="home"><i>🏠</i><span data-i="الرئيسية">الرئيسية</span></button>
+    <button type="button" data-tab="rooms"><i>🛏</i><span data-i="الغرف">الغرف</span></button>
+    <button type="button" data-tab="issues"><i>🛠</i><span data-i="الأعطال">الأعطال</span> <span id="issueCount" class="badge" hidden></span></button>
+    <button type="button" data-tab="requests"><i>📝</i><span data-i="الطلبات">الطلبات</span> <span id="pendingCount" class="badge" hidden></span></button>
+    <button type="button" data-tab="store"><i>📦</i><span data-i="المخزن">المخزن</span> <span id="lowCount" class="badge" hidden></span></button>
+    <button type="button" data-tab="settings"><i>⚙️</i><span data-i="الإعدادات">الإعدادات</span></button>
   </nav>
 
   <p id="printTitle" class="print-only"></p>

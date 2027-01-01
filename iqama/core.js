@@ -134,19 +134,20 @@ export function movementTotals(moves, from, to) {
 
 // ---------- الاستيراد من إكسل ----------
 // الأعمدة: القاعدة، البلوك، رقم الغرفة، الشركة، الحالة، المقيم
-export function parseRooms(textIn, bases) {
+// statusNames: أسماء إضافية للحالات (الفرنسية). الأخطاء: [رقم السطر، النوع، القيمة]
+export function parseRooms(textIn, bases, statusNames = {}) {
   const rows = [];
   const errors = [];
   textIn.split(/\r?\n/).forEach((line, i) => {
     if (!line.trim()) return;
     const sep = line.includes('\t') ? '\t' : line.includes(';') ? ';' : ',';
     const [base = '', block = '', num = '', company = '', status = '', occupant = ''] = line.split(sep).map(clean);
-    if (i === 0 && (base === 'القاعدة' || sameText(base, 'base'))) return;
+    if (i === 0 && (base === 'القاعدة' || (sameText(base, 'base') && !/\d/.test(num)))) return;
     const found = bases.find((b) => sameText(b.name, base));
-    const key = status ? Object.keys(STATUSES).find((k) => STATUSES[k] === status) : occupant ? 'occupied' : 'ready';
-    if (!found) errors.push(`السطر ${i + 1}: القاعدة «${base}» غير معروفة`);
-    else if (!block || !num) errors.push(`السطر ${i + 1}: البلوك أو رقم الغرفة ناقص`);
-    else if (!key) errors.push(`السطر ${i + 1}: الحالة «${status}» غير معروفة`);
+    const key = status ? Object.keys(STATUSES).find((k) => STATUSES[k] === status || sameText(statusNames[k] ?? '', status)) : occupant ? 'occupied' : 'ready';
+    if (!found) errors.push([i + 1, 'base', base]);
+    else if (!block || !num) errors.push([i + 1, 'room', '']);
+    else if (!key) errors.push([i + 1, 'status', status]);
     else rows.push({ base: found.id, block, num, company, status: key, occupant, given: Boolean(status || occupant) });
   });
   return { rows, errors };

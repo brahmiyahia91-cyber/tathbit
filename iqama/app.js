@@ -2,6 +2,7 @@ import {
   STATUSES, EMPTY_STATUSES, MOVE_TYPES, FAULT_KINDS, ISSUE_STATUS, emptyState, clean, sameText, findRoom, compareText, roomRange,
   countRooms, sortMoves, stock, allowedChange, movementTotals, parseRooms, toCsv, isValidState,
 } from './core.js';
+import { t, setLang, LANGS, FR } from './i18n.js';
 import { startSync } from './sync.js';
 
 const KEY = 'iqama.data';
@@ -22,14 +23,14 @@ const config = window.IQAMA_FIREBASE;
 let sync = null;
 let user = null;
 let syncState = config ? 'connecting' : 'local';
-const ui = { redraw: null, loginError: '', issueStatus: 'open', tab: 'home', base: '', block: '', company: '', status: '', q: '', group: 'block', selecting: false, selected: new Set(), reqStatus: 'pending', from: '', to: '', moveItem: '' };
+const ui = { open: new Set(), redraw: null, loginError: '', issueStatus: 'open', tab: 'home', base: '', block: '', company: '', status: '', q: '', group: 'block', selecting: false, selected: new Set(), reqStatus: 'pending', from: '', to: '', moveItem: '' };
 
 function mirror() {
   try {
     localStorage.setItem(KEY, JSON.stringify(db));
     return true;
   } catch {
-    toast('تعذّر الحفظ على الجهاز! صدّر نسخة احتياطية الآن');
+    toast(t('تعذّر الحفظ على الجهاز! صدّر نسخة احتياطية الآن'));
     return false;
   }
 }
@@ -57,14 +58,20 @@ const btn = (label, onclick, cls = 'ghost', attrs = {}) => h('button', { type: '
 const field = (label, control, cls) => h('label', { class: cls }, label, control);
 const input = (attrs) => h('input', { autocomplete: 'off', ...attrs });
 function select(options, value, attrs = {}) {
-  const el = h('select', attrs, options.map(([v, t]) => h('option', { value: v }, t)));
+  const el = h('select', attrs, options.map(([v, label]) => h('option', { value: v }, label)));
   el.value = value;
+  return el;
+}
+// لوحة مطوية تبقى على حالها بعد إعادة الرسم
+function fold(id, title, ...children) {
+  const el = h('details', { class: 'panel fold', open: ui.open.has(id) }, h('summary', null, title), children);
+  el.addEventListener('toggle', () => ui.open[el.open ? 'add' : 'delete'](id));
   return el;
 }
 const panel = (title, ...children) => h('div', { class: 'panel' }, title && h('h2', null, title), children);
 const emptyNote = (text, action) => h('div', { class: 'empty' }, h('p', null, text), action);
 const table = (head, rows) => h('div', { class: 'scroll' }, h('table', null,
-  h('thead', null, h('tr', null, head.map((t) => h('th', null, t)))),
+  h('thead', null, h('tr', null, head.map((label) => h('th', null, label)))),
   h('tbody', null, rows.map((r) => h('tr', null, r.map((c) => h('td', null, c)))))));
 
 let toastTimer = 0;
@@ -78,11 +85,11 @@ function toast(msg) {
 }
 
 // نافذة: submit تُعيد false لإبقائها مفتوحة
-function openDialog(title, body, submit, submitLabel = 'حفظ') {
+function openDialog(title, body, submit, submitLabel = t('حفظ')) {
   const d = $('dialog');
   document.body.append($('toast'));
   const form = h('form', { method: 'dialog' },
-    h('div', { class: 'dhead' }, h('h2', null, title), btn('✕', () => d.close(), 'ghost icon', { 'aria-label': 'إغلاق' })),
+    h('div', { class: 'dhead' }, h('h2', null, title), btn('✕', () => d.close(), 'ghost icon', { 'aria-label': t('إغلاق') })),
     body,
     submit && h('div', { class: 'row dfoot' }, h('button', { type: 'submit', class: 'btn primary' }, submitLabel)));
   form.addEventListener('submit', (e) => {
@@ -102,8 +109,8 @@ const exportCsv = (name, rows) => download(`${name}-${today()}.csv`, toCsv(rows)
 
 // ---------- استعلامات ----------
 const baseName = (id) => db.bases.find((b) => b.id === id)?.name ?? '—';
-const companyName = (id) => db.companies.find((c) => c.id === id)?.name ?? 'بدون شركة';
-const itemName = (id) => db.items.find((i) => i.id === id)?.name ?? id;
+const companyName = (id) => db.companies.find((c) => c.id === id)?.name ?? t('بدون شركة');
+const itemName = (id) => t(db.items.find((i) => i.id === id)?.name ?? id);
 const roomById = (id) => db.rooms.find((r) => r.id === id);
 const roomLabel = (r) => `${r.num} — ${r.block}`;
 const multiBase = () => db.bases.length > 1;
@@ -113,7 +120,7 @@ const hasIssue = (roomId) => db.issues.some((f) => f.room === roomId && f.status
 const blocks = (base) => [...new Set(db.rooms.filter((r) => !base || r.base === base).map((r) => r.block))].sort(compareText);
 const sortRooms = (list) => [...list].sort((a, b) => compareText(baseName(a.base), baseName(b.base)) || compareText(a.block, b.block) || compareText(a.num, b.num));
 const lowItems = () => { const { balance } = stock(db.moves); return db.items.filter((i) => i.min > 0 && (balance[i.id] ?? 0) <= i.min); };
-const linesText = (q) => [...q.lines.map((l) => `${itemName(l.item)} ×${l.qty}`), q.other].filter(Boolean).join('، ');
+const linesText = (q) => [...q.lines.map((l) => `${itemName(l.item)} ×${l.qty}`), q.other].filter(Boolean).join(t('، '));
 
 // آخر 20 تغييراً تُحفظ مع الغرفة نفسها
 function logRoom(room, text) {
@@ -121,9 +128,9 @@ function logRoom(room, text) {
 }
 
 const baseOptions = () => sortedBases().map((b) => [b.id, b.name]);
-const baseField = (control, cls) => multiBase() && field('القاعدة', control, cls);
-const companyOptions = () => [['', 'بدون شركة'], ...[...db.companies].sort((a, b) => compareText(a.name, b.name)).map((c) => [c.id, c.name])];
-const statusOptions = () => Object.entries(STATUSES);
+const baseField = (control, cls) => multiBase() && field(t('القاعدة'), control, cls);
+const companyOptions = () => [['', t('بدون شركة')], ...[...db.companies].sort((a, b) => compareText(a.name, b.name)).map((c) => [c.id, c.name])];
+const statusOptions = () => Object.entries(STATUSES).map(([k, name]) => [k, t(name)]);
 
 // ---------- الرئيسية ----------
 const go = (tab, patch = {}) => { Object.assign(ui, patch, { tab, selecting: false }); ui.selected.clear(); render(); window.scrollTo(0, 0); };
@@ -132,10 +139,10 @@ const goRooms = (status = '', extra = {}) => go('rooms', { status, block: '', co
 const tile = (label, value, cls, onclick) => h('button', { type: 'button', class: `sum ${cls}`, onclick }, h('span', null, label), h('b', null, String(value)));
 
 function bar(c) {
-  const el = h('div', { class: 'meter', role: 'img', 'aria-label': `نسبة الإشغال ${c.total ? Math.round((c.occupied / c.total) * 100) : 0}%` });
+  const el = h('div', { class: 'meter', role: 'img', 'aria-label': t`نسبة الإشغال ${c.total ? Math.round((c.occupied / c.total) * 100) : 0}%` });
   for (const key of Object.keys(STATUSES)) {
     if (!c[key]) continue;
-    const part = h('i', { class: `s-${key}`, title: `${STATUSES[key]}: ${c[key]}` });
+    const part = h('i', { class: `s-${key}`, title: `${t(STATUSES[key])}: ${c[key]}` });
     part.style.flexGrow = c[key];
     el.append(part);
   }
@@ -145,47 +152,47 @@ function bar(c) {
 function renderHome() {
   const rooms = inBase(db.rooms);
   const c = countRooms(rooms);
-  const parts = [baseSwitch(), btn('🛠 تسجيل بلاغ عطل', () => editIssue(), 'primary big')];
+  const parts = [baseSwitch(), btn(t('🛠 تسجيل بلاغ عطل'), () => editIssue(), 'primary big')];
   if (!db.rooms.length) {
     parts.splice(1, 1);
-    parts.push(panel('ابدأ في ثلاث خطوات',
+    parts.push(panel(t('ابدأ في ثلاث خطوات'),
       h('ol', { class: 'steps' },
-        h('li', null, 'من «الإعدادات» أضف أسماء الشركات المتعاقدة.'),
-        h('li', null, 'من «الغرف» أضف غرف كل بلوك دفعة واحدة (مثلاً من 801 إلى 840).'),
-        h('li', null, 'من «المخزن» سجّل العدد الموجود حالياً بعملية «جرد».')),
-      h('div', { class: 'row' }, btn('إضافة الشركات', () => go('settings'), 'ghost'), btn('إضافة الغرف', () => { go('rooms'); addRooms(); }, 'primary'))));
+        h('li', null, t('من «الإعدادات» أضف أسماء الشركات المتعاقدة.')),
+        h('li', null, t('من «الغرف» أضف غرف كل بلوك دفعة واحدة (مثلاً من 801 إلى 840).')),
+        h('li', null, t('من «المخزن» سجّل العدد الموجود حالياً بعملية «جرد».'))),
+      h('div', { class: 'row' }, btn(t('إضافة الشركات'), () => go('settings'), 'ghost'), btn(t('إضافة الغرف'), () => { go('rooms'); addRooms(); }, 'primary'))));
     return parts;
   }
   const backupAge = prefs.lastBackup ? (Date.parse(today()) - Date.parse(prefs.lastBackup)) / 86400000 : Infinity;
-  if (!config && backupAge >= 7) parts.push(h('div', { class: 'alert' }, h('span', null, prefs.lastBackup ? `آخر نسخة احتياطية: ${prefs.lastBackup}` : 'لم تحفظ نسخة احتياطية بعد'), btn('حفظ نسخة', backup, 'primary')));
+  if (!config && backupAge >= 7) parts.push(h('div', { class: 'alert' }, h('span', null, prefs.lastBackup ? t`آخر نسخة احتياطية: ${prefs.lastBackup}` : t('لم تحفظ نسخة احتياطية بعد')), btn(t('حفظ نسخة'), backup, 'primary')));
 
   parts.push(
     h('div', { class: 'summary two' },
-      tile('عدد الغرف', c.total, 'hl', () => goRooms()),
-      tile(`المشغولة (${c.total ? Math.round((c.occupied / c.total) * 100) : 0}%)`, c.occupied, 'b-occupied', () => goRooms('occupied'))),
-    panel(`الغرف الفارغة: ${c.empty}`,
+      tile(t('عدد الغرف'), c.total, 'hl', () => goRooms()),
+      tile(t`المشغولة (${c.total ? Math.round((c.occupied / c.total) * 100) : 0}%)`, c.occupied, 'b-occupied', () => goRooms('occupied'))),
+    panel(t`الغرف الفارغة: ${c.empty}`,
       bar(c),
-      h('div', { class: 'summary four' }, EMPTY_STATUSES.map((k) => tile(STATUSES[k], c[k], `b-${k}`, () => goRooms(k))))));
+      h('div', { class: 'summary four' }, EMPTY_STATUSES.map((k) => tile(t(STATUSES[k]), c[k], `b-${k}`, () => goRooms(k))))));
 
   const pending = inBase(db.requests).filter((q) => q.status === 'pending');
   const faults = inBase(db.issues).filter((f) => f.status !== 'done');
   const low = lowItems();
   parts.push(h('div', { class: 'summary three' },
-    tile('بلاغات لم تُصلَح', faults.length, faults.length ? 'warn' : '', () => go('issues', { issueStatus: faults.some((f) => f.status === 'open') ? 'open' : 'progress' })),
-    tile('طلبات منتظرة', pending.length, '', () => go('requests', { reqStatus: 'pending' })),
-    tile('أصناف قاربت على النفاد', low.length, low.length ? 'warn' : '', () => go('store'))));
-  if (low.length) parts.push(h('p', { class: 'alert' }, `تنبيه المخزن: ${low.map((i) => i.name).join('، ')}`));
+    tile(t('بلاغات لم تُصلَح'), faults.length, faults.length ? 'warn' : '', () => go('issues', { issueStatus: faults.some((f) => f.status === 'open') ? 'open' : 'progress' })),
+    tile(t('طلبات منتظرة'), pending.length, '', () => go('requests', { reqStatus: 'pending' })),
+    tile(t('أصناف قاربت على النفاد'), low.length, low.length ? 'warn' : '', () => go('store'))));
+  if (low.length) parts.push(h('p', { class: 'alert' }, t`تنبيه المخزن: ${low.map((i) => t(i.name)).join(t('، '))}`));
 
   const summaryRows = (groups) => groups.map(([name, list, open]) => {
     const n = countRooms(list);
     return [h('button', { type: 'button', class: 'link', onclick: open }, name), n.total, n.occupied, n.ready, n.needs, n.repair, n.unusable];
   });
-  const head = (first) => [first, 'الكل', 'مشغولة', 'جاهزة', 'تحتاج', 'قيد الصيانة', 'غير صالحة'];
+  const head = (first) => [first, t('الكل'), t('مشغولة'), t('جاهزة'), t('تحتاج'), t('قيد الصيانة'), t('غير صالحة')];
   parts.push(
-    panel('حسب البلوك', table(head('البلوك'), summaryRows(blocks(ui.base).map((name) => [
+    panel(t('حسب البلوك'), table(head(t('البلوك')), summaryRows(blocks(ui.base).map((name) => [
       name, rooms.filter((r) => r.block === name), () => goRooms('', { block: name }),
     ])))),
-    panel('حسب الشركة', table(head('الشركة'), summaryRows([...db.companies, { id: '', name: 'بدون شركة' }]
+    panel(t('حسب الشركة'), table(head(t('الشركة')), summaryRows([...db.companies, { id: '', name: t('بدون شركة') }]
       .map((co) => [co.name, rooms.filter((r) => r.company === co.id), () => goRooms('', { company: co.id || 'none' })])
       .filter(([, list]) => list.length)))));
   return parts;
@@ -193,7 +200,7 @@ function renderHome() {
 
 function baseSwitch() {
   if (!multiBase()) return null;
-  return h('div', { class: 'segmented', role: 'group', 'aria-label': 'القاعدة' }, baseOptions().map(([id, name]) => h('button', {
+  return h('div', { class: 'segmented', role: 'group', 'aria-label': t('القاعدة') }, baseOptions().map(([id, name]) => h('button', {
     type: 'button', 'aria-pressed': String(ui.base === id), onclick: () => { ui.base = id; ui.block = ''; ui.selected.clear(); render(); },
   }, name)));
 }
@@ -221,13 +228,13 @@ function renderRooms() {
     }
     const names = ui.group === 'company' ? [...groups.keys()].sort(compareText) : [...groups.keys()];
     list.replaceChildren(
-      h('p', { class: 'hint' }, `${rooms.length} غرفة`),
+      h('p', { class: 'hint' }, t`${rooms.length} غرفة`),
       ...names.map((name) => {
         const group = groups.get(name);
         const c = countRooms(group);
         return panel(null,
-          h('div', { class: 'ghead' }, h('h2', null, name), h('small', null, `${c.total} غرفة · ${c.occupied} مشغولة · ${c.empty} فارغة`),
-            ui.selecting && btn('تحديد الكل', () => { for (const r of group) ui.selected.add(r.id); draw(); }, 'ghost small')),
+          h('div', { class: 'ghead' }, h('h2', null, name), h('small', null, t`${c.total} غرفة · ${c.occupied} مشغولة · ${c.empty} فارغة`),
+            ui.selecting && btn(t('تحديد الكل'), () => { for (const r of group) ui.selected.add(r.id); draw(); }, 'ghost small')),
           h('div', { class: 'rooms' }, group.map((r) => h('button', {
             type: 'button', class: `room b-${r.status}`, 'aria-pressed': ui.selecting ? String(ui.selected.has(r.id)) : null,
             onclick: () => {
@@ -235,34 +242,34 @@ function renderRooms() {
               if (!ui.selected.delete(r.id)) ui.selected.add(r.id);
               draw();
             },
-          }, h('strong', null, r.num), h('span', null, STATUSES[r.status]),
+          }, h('strong', null, r.num), h('span', null, t(STATUSES[r.status])),
           h('small', null, ui.group === 'company' ? r.block : companyName(r.company)),
-          hasIssue(r.id) ? h('i', { class: 'dot', title: 'عليها بلاغ عطل' }, '🛠') : pending.has(r.id) && h('i', { class: 'dot', title: 'لديها طلب منتظر' }, '!')))));
+          hasIssue(r.id) ? h('i', { class: 'dot', title: t('عليها بلاغ عطل') }, '🛠') : pending.has(r.id) && h('i', { class: 'dot', title: t('لديها طلب منتظر') }, '!')))));
       }),
-      ...(rooms.length ? [] : [emptyNote(inBase(db.rooms).length ? 'لا توجد غرف مطابقة' : 'لم تُضف أي غرفة بعد')]),
+      ...(rooms.length ? [] : [emptyNote(inBase(db.rooms).length ? t('لا توجد غرف مطابقة') : t('لم تُضف أي غرفة بعد'))]),
     );
     const n = $('selCount');
-    if (n) n.textContent = `${ui.selected.size} محددة`;
+    if (n) n.textContent = t`${ui.selected.size} محددة`;
   };
   const bind = (key) => (e) => { ui[key] = e.target.value; ui.selected.clear(); draw(); };
   const filters = panel(null,
     h('div', { class: 'fields' },
-      field('بحث برقم الغرفة أو اسم المقيم', input({ type: 'search', value: ui.q, oninput: bind('q') }), 'wide'),
-      field('البلوك', select([['', 'الكل'], ...blocks(ui.base).map((b) => [b, b])], ui.block, { onchange: bind('block') })),
-      field('الشركة', select([['', 'الكل'], ...db.companies.map((c) => [c.id, c.name]), ['none', 'بدون شركة']], ui.company, { onchange: bind('company') })),
-      field('الحالة', select([['', 'الكل'], ['empty', 'كل الفارغة'], ...statusOptions()], ui.status, { onchange: bind('status') })),
-      field('الترتيب', select([['block', 'حسب البلوك'], ['company', 'حسب الشركة']], ui.group, { onchange: bind('group') }))),
+      field(t('بحث برقم الغرفة أو اسم المقيم'), input({ type: 'search', value: ui.q, oninput: bind('q') }), 'wide'),
+      field(t('البلوك'), select([['', t('الكل')], ...blocks(ui.base).map((b) => [b, b])], ui.block, { onchange: bind('block') })),
+      field(t('الشركة'), select([['', t('الكل')], ...db.companies.map((c) => [c.id, c.name]), ['none', t('بدون شركة')]], ui.company, { onchange: bind('company') })),
+      field(t('الحالة'), select([['', t('الكل')], ['empty', t('كل الفارغة')], ...statusOptions()], ui.status, { onchange: bind('status') })),
+      field(t('الترتيب'), select([['block', t('حسب البلوك')], ['company', t('حسب الشركة')]], ui.group, { onchange: bind('group') }))),
     h('div', { class: 'row tools' },
-      btn('+ إضافة غرف', addRooms, 'primary'),
-      btn(ui.selecting ? 'إنهاء التحديد' : 'تعديل جماعي', () => { ui.selecting = !ui.selecting; ui.selected.clear(); render(); }),
-      btn('لصق من إكسل', importRooms),
-      btn('تصدير', () => exportCsv('rooms', [['القاعدة', 'البلوك', 'رقم الغرفة', 'الشركة', 'الحالة', 'المقيم', 'ملاحظة', 'آخر تغيير'],
-        ...filteredRooms().map((r) => [baseName(r.base), r.block, r.num, r.company ? companyName(r.company) : '', STATUSES[r.status], r.occupant, r.note, r.since])]))));
+      btn(t('+ إضافة غرف'), addRooms, 'primary'),
+      btn(ui.selecting ? t('إنهاء التحديد') : t('تعديل جماعي'), () => { ui.selecting = !ui.selecting; ui.selected.clear(); render(); }),
+      btn(t('لصق من إكسل'), importRooms),
+      btn(t('تصدير'), () => exportCsv('rooms', [[t('القاعدة'), t('البلوك'), t('رقم الغرفة'), t('الشركة'), t('الحالة'), t('المقيم'), t('ملاحظة'), t('آخر تغيير')],
+        ...filteredRooms().map((r) => [baseName(r.base), r.block, r.num, r.company ? companyName(r.company) : '', t(STATUSES[r.status]), r.occupant, r.note, r.since])]))));
   const selection = ui.selecting && h('div', { class: 'alert sticky' }, h('b', { id: 'selCount' }),
-    btn('تغيير الحالة أو الشركة', bulkEdit, 'primary'), btn('حذف', bulkDelete, 'danger'));
+    btn(t('تغيير الحالة أو الشركة'), bulkEdit, 'primary'), btn(t('حذف'), bulkDelete, 'danger'));
   draw();
   ui.redraw = draw;
-  queueMicrotask(() => { const n = $('selCount'); if (n) n.textContent = `${ui.selected.size} محددة`; });
+  queueMicrotask(() => { const n = $('selCount'); if (n) n.textContent = t`${ui.selected.size} محددة`; });
   return [baseSwitch(), filters, selection, list];
 }
 
@@ -278,15 +285,15 @@ function addRooms() {
   const to = input({ inputmode: 'numeric', placeholder: '840' });
   const company = select(companyOptions(), '');
   const status = select(statusOptions(), 'ready');
-  openDialog('إضافة غرف', [
+  openDialog(t('إضافة غرف'), [
     datalist('blockList', blocks('')),
-    h('div', { class: 'fields' }, baseField(base, 'wide'), field('البلوك', block, 'wide'),
-      field('حرف قبل الرقم (اختياري)', prefix, 'wide'), field('من رقم', from), field('إلى رقم (اتركه لغرفة واحدة)', to),
-      field('الشركة', company), field('الحالة', status)),
+    h('div', { class: 'fields' }, baseField(base, 'wide'), field(t('البلوك'), block, 'wide'),
+      field(t('حرف قبل الرقم (اختياري)'), prefix, 'wide'), field(t('من رقم'), from), field(t('إلى رقم (اتركه لغرفة واحدة)'), to),
+      field(t('الشركة'), company), field(t('الحالة'), status)),
   ], () => {
     const nums = roomRange(prefix.value, from.value, to.value);
     const name = clean(block.value);
-    if (!nums || !name) { toast('تأكد من اسم البلوك والأرقام (500 غرفة كحد أقصى في المرة)'); return false; }
+    if (!nums || !name) { toast(t('تأكد من اسم البلوك والأرقام (500 غرفة كحد أقصى في المرة)')); return false; }
     let added = 0;
     for (const num of nums) {
       if (findRoom(db.rooms, base.value, name, num)) continue;
@@ -294,18 +301,24 @@ function addRooms() {
       added++;
     }
     save();
-    toast(`أُضيفت ${added} غرفة${added < nums.length ? `، و${nums.length - added} موجودة من قبل` : ''}`);
-  }, 'إضافة');
+    toast(t`أُضيفت ${added} غرفة${added < nums.length ? t`، و${nums.length - added} موجودة من قبل` : ''}`);
+  }, t('إضافة'));
 }
 
+const importError = ([line, kind, value]) => ({
+  base: t`السطر ${line}: القاعدة «${value}» غير معروفة`,
+  room: t`السطر ${line}: البلوك أو رقم الغرفة ناقص`,
+  status: t`السطر ${line}: الحالة «${value}» غير معروفة`,
+})[kind];
+
 function importRooms() {
-  const area = h('textarea', { rows: 8, required: true, placeholder: 'Base 1\tBlock E\tb820\tاسم الشركة\tمشغولة\tاسم المقيم', dir: 'auto' });
-  openDialog('لصق من إكسل', [
-    h('p', { class: 'hint' }, `انسخ الأعمدة بهذا الترتيب: القاعدة، البلوك، رقم الغرفة، الشركة، الحالة، المقيم. الثلاثة الأخيرة اختيارية. الحالات: ${Object.values(STATUSES).join('، ')}. الغرفة الموجودة تُحدَّث.`),
+  const area = h('textarea', { rows: 8, required: true, placeholder: t('Base 1\tBlock E\tb820\tاسم الشركة\tمشغولة\tاسم المقيم'), dir: 'auto' });
+  openDialog(t('لصق من إكسل'), [
+    h('p', { class: 'hint' }, t`انسخ الأعمدة بهذا الترتيب: القاعدة، البلوك، رقم الغرفة، الشركة، الحالة، المقيم. الثلاثة الأخيرة اختيارية. الحالات: ${Object.values(STATUSES).map((n) => t(n)).join(t('، '))}. الغرفة الموجودة تُحدَّث.`),
     area,
   ], () => {
-    const { rows, errors } = parseRooms(area.value, db.bases);
-    if (errors.length) { alert(`لم يُستورد شيء. صحّح:\n${errors.slice(0, 10).join('\n')}`); return false; }
+    const { rows, errors } = parseRooms(area.value, db.bases, Object.fromEntries(Object.entries(STATUSES).map(([k, name]) => [k, FR[name]])));
+    if (errors.length) { alert(t`لم يُستورد شيء. صحّح:\n${errors.slice(0, 10).map(importError).join('\n')}`); return false; }
     for (const { given, ...row } of rows) {
       let company = '';
       if (row.company) {
@@ -320,16 +333,16 @@ function importRooms() {
       else db.rooms.push({ id: uid(), ...row, company, occupant, note: '', since: today(), history: [] });
     }
     save();
-    toast(`تم استيراد ${rows.length} غرفة`);
-  }, 'استيراد');
+    toast(t`تم استيراد ${rows.length} غرفة`);
+  }, t('استيراد'));
 }
 
 // يطبّق التغييرات ويسجّلها في تاريخ الغرفة
 function applyRoom(room, next) {
   const changes = [];
-  if (next.status && next.status !== room.status) { changes.push(`الحالة: ${STATUSES[room.status]} ← ${STATUSES[next.status]}`); room.since = today(); }
-  if (next.company !== undefined && next.company !== room.company) changes.push(`الشركة: ${companyName(next.company)}`);
-  if (next.occupant !== undefined && next.occupant !== room.occupant) changes.push(next.occupant ? `المقيم: ${next.occupant}` : `مغادرة: ${room.occupant}`);
+  if (next.status && next.status !== room.status) { changes.push(t`الحالة: ${t(STATUSES[room.status])} ← ${t(STATUSES[next.status])}`); room.since = today(); }
+  if (next.company !== undefined && next.company !== room.company) changes.push(t`الشركة: ${companyName(next.company)}`);
+  if (next.occupant !== undefined && next.occupant !== room.occupant) changes.push(next.occupant ? t`المقيم: ${next.occupant}` : t`مغادرة: ${room.occupant}`);
   Object.assign(room, next);
   if (room.status !== 'occupied') room.occupant = '';
   if (changes.length) logRoom(room, changes.join(' · '));
@@ -341,41 +354,41 @@ function editRoom(room) {
   const block = input({ required: true, value: room.block });
   const base = select(baseOptions(), room.base);
   const company = select(companyOptions(), room.company);
-  const occupant = input({ value: room.occupant, placeholder: 'الاسم (اختياري)' });
-  const note = h('textarea', { rows: 2, placeholder: 'مثلاً: المكيف معطل' });
+  const occupant = input({ value: room.occupant, placeholder: t('الاسم (اختياري)') });
+  const note = h('textarea', { rows: 2, placeholder: t('مثلاً: المكيف معطل') });
   note.value = room.note;
-  const occField = field('اسم المقيم', occupant, 'wide');
-  const choices = h('div', { class: 'choices', role: 'group', 'aria-label': 'حالة الغرفة' }, statusOptions().map(([k, t]) => h('button', {
+  const occField = field(t('اسم المقيم'), occupant, 'wide');
+  const choices = h('div', { class: 'choices', role: 'group', 'aria-label': t('حالة الغرفة') }, statusOptions().map(([k, label]) => h('button', {
     type: 'button', class: `b-${k}`, 'aria-pressed': String(k === status),
     onclick: (e) => {
       status = k;
       for (const b of choices.children) b.setAttribute('aria-pressed', String(b === e.currentTarget));
       occField.hidden = k !== 'occupied';
     },
-  }, t)));
+  }, label)));
   occField.hidden = status !== 'occupied';
   const history = [...room.history].reverse();
   const faults = db.issues.filter((f) => f.room === room.id && f.status !== 'done');
   const requests = db.requests.filter((q) => q.room === room.id && q.status === 'pending');
-  openDialog(`غرفة ${room.num}`, [
+  openDialog(t`غرفة ${room.num}`, [
     choices,
-    h('p', { class: 'hint' }, `${STATUSES[room.status]} منذ ${room.since}`),
-    h('div', { class: 'fields' }, occField, field('الشركة', company, 'wide'), field('ملاحظة / سبب العطل', note, 'wide')),
-    requests.length > 0 && h('p', { class: 'alert' }, `طلبات منتظرة: ${requests.map(linesText).join(' | ')}`),
-    faults.length > 0 && h('p', { class: 'alert' }, `🛠 بلاغات: ${faults.map((f) => `${f.kind}: ${f.text} (${ISSUE_STATUS[f.status]})`).join(' | ')}`),
-    h('div', { class: 'row' }, btn('+ بلاغ عطل', () => { $('dialog').close(); editIssue(room); }), btn('+ طلب للمقيم', () => { $('dialog').close(); editRequest(room); })),
-    h('details', null, h('summary', null, 'رقم الغرفة وموقعها'), h('div', { class: 'fields' }, field('رقم الغرفة', num), field('البلوك', block), baseField(base, 'wide')),
-      btn('حذف الغرفة', () => {
-        if (!confirm(`حذف الغرفة ${room.num} نهائياً؟`)) return;
+    h('p', { class: 'hint' }, t`${t(STATUSES[room.status])} منذ ${room.since}`),
+    h('div', { class: 'fields' }, occField, field(t('الشركة'), company, 'wide'), field(t('ملاحظة / سبب العطل'), note, 'wide')),
+    requests.length > 0 && h('p', { class: 'alert' }, t`طلبات منتظرة: ${requests.map(linesText).join(' | ')}`),
+    faults.length > 0 && h('p', { class: 'alert' }, t`🛠 بلاغات: ${faults.map((f) => `${t(f.kind)}: ${f.text} (${t(ISSUE_STATUS[f.status])})`).join(' | ')}`),
+    h('div', { class: 'row' }, btn(t('+ بلاغ عطل'), () => { $('dialog').close(); editIssue(room); }), btn(t('+ طلب للمقيم'), () => { $('dialog').close(); editRequest(room); })),
+    h('details', null, h('summary', null, t('رقم الغرفة وموقعها')), h('div', { class: 'fields' }, field(t('رقم الغرفة'), num), field(t('البلوك'), block), baseField(base, 'wide')),
+      btn(t('حذف الغرفة'), () => {
+        if (!confirm(t`حذف الغرفة ${room.num} نهائياً؟`)) return;
         removeRooms(new Set([room.id]));
         $('dialog').close();
         render();
       }, 'danger block')),
-    history.length > 0 && h('details', null, h('summary', null, 'سجل الغرفة'), h('ul', { class: 'history' }, history.map((l) => h('li', null, h('small', null, l.date), ` ${l.text}`)))),
+    history.length > 0 && h('details', null, h('summary', null, t('سجل الغرفة')), h('ul', { class: 'history' }, history.map((l) => h('li', null, h('small', null, l.date), ` ${l.text}`)))),
   ], () => {
     const next = { num: clean(num.value), block: clean(block.value), base: base.value };
     if (!next.num || !next.block) return false;
-    if (findRoom(db.rooms, next.base, next.block, next.num, room.id)) { toast('هذا الرقم موجود في نفس البلوك'); return false; }
+    if (findRoom(db.rooms, next.base, next.block, next.num, room.id)) { toast(t('هذا الرقم موجود في نفس البلوك')); return false; }
     applyRoom(room, { ...next, status, company: company.value, occupant: clean(occupant.value), note: note.value.trim() });
     save();
   });
@@ -389,10 +402,10 @@ function removeRooms(ids) {
 }
 
 function bulkEdit() {
-  if (!ui.selected.size) return toast('حدد الغرف أولاً');
-  const status = select([['', 'بدون تغيير'], ...statusOptions()], '');
-  const company = select([['keep', 'بدون تغيير'], ...companyOptions()], 'keep');
-  openDialog(`تعديل ${ui.selected.size} غرفة`, h('div', { class: 'fields' }, field('الحالة', status, 'wide'), field('الشركة', company, 'wide')), () => {
+  if (!ui.selected.size) return toast(t('حدد الغرف أولاً'));
+  const status = select([['', t('بدون تغيير')], ...statusOptions()], '');
+  const company = select([['keep', t('بدون تغيير')], ...companyOptions()], 'keep');
+  openDialog(t`تعديل ${ui.selected.size} غرفة`, h('div', { class: 'fields' }, field(t('الحالة'), status, 'wide'), field(t('الشركة'), company, 'wide')), () => {
     const next = {};
     if (status.value) next.status = status.value;
     if (company.value !== 'keep') next.company = company.value;
@@ -404,8 +417,8 @@ function bulkEdit() {
 }
 
 function bulkDelete() {
-  if (!ui.selected.size) return toast('حدد الغرف أولاً');
-  if (!confirm(`حذف ${ui.selected.size} غرفة نهائياً؟`)) return;
+  if (!ui.selected.size) return toast(t('حدد الغرف أولاً'));
+  if (!confirm(t`حذف ${ui.selected.size} غرفة نهائياً؟`)) return;
   removeRooms(ui.selected);
   ui.selected.clear();
   ui.selecting = false;
@@ -417,26 +430,26 @@ const REQ = { pending: 'منتظرة', done: 'تم تسليمها', cancelled: '
 
 function editRequest(room) {
   const rooms = sortRooms(inBase(db.rooms));
-  if (!rooms.length) return toast('أضف الغرف أولاً');
-  const pick = input({ required: true, list: 'roomList', placeholder: 'اكتب رقم الغرفة واختر', value: room ? roomLabel(room) : '' });
+  if (!rooms.length) return toast(t('أضف الغرف أولاً'));
+  const pick = input({ required: true, list: 'roomList', placeholder: t('اكتب رقم الغرفة واختر'), value: room ? roomLabel(room) : '' });
   const qtys = db.items.map((i) => [i.id, input({ type: 'number', min: 0, max: 999, inputmode: 'numeric', placeholder: '0' })]);
-  const other = input({ placeholder: 'مثلاً: مصباح، خزانة…' });
+  const other = input({ placeholder: t('مثلاً: مصباح، خزانة…') });
   const date = input({ type: 'date', value: today(), required: true });
-  openDialog('طلب جديد', [
+  openDialog(t('طلب جديد'), [
     h('datalist', { id: 'roomList' }, rooms.map((r) => h('option', { value: roomLabel(r) }))),
-    h('div', { class: 'fields' }, field('الغرفة', pick, 'wide'),
+    h('div', { class: 'fields' }, field(t('الغرفة'), pick, 'wide'),
       qtys.map(([id, el]) => field(itemName(id), el)),
-      field('أشياء أخرى', other, 'wide'), field('تاريخ الطلب', date, 'wide')),
+      field(t('أشياء أخرى'), other, 'wide'), field(t('تاريخ الطلب'), date, 'wide')),
   ], () => {
     const text = clean(pick.value);
     const matches = matchRooms(rooms, text);
-    if (matches.length !== 1) { toast(matches.length ? 'الرقم موجود في أكثر من بلوك، اختر من القائمة' : 'الغرفة غير موجودة'); return false; }
+    if (matches.length !== 1) { toast(matches.length ? t('الرقم موجود في أكثر من بلوك، اختر من القائمة') : t('الغرفة غير موجودة')); return false; }
     const lines = qtys.map(([item, el]) => ({ item, qty: Math.floor(Number(el.value)) })).filter((l) => l.qty > 0);
-    if (!lines.length && !clean(other.value)) { toast('أدخل كمية أو اكتب الطلب'); return false; }
+    if (!lines.length && !clean(other.value)) { toast(t('أدخل كمية أو اكتب الطلب')); return false; }
     db.requests.push({ id: uid(), base: matches[0].base, room: matches[0].id, label: roomLabel(matches[0]), lines, other: clean(other.value), date: date.value, status: 'pending', doneDate: '' });
-    logRoom(matches[0], `طلب: ${linesText(db.requests.at(-1))}`);
+    logRoom(matches[0], t`طلب: ${linesText(db.requests.at(-1))}`);
     save();
-    toast('سُجّل الطلب');
+    toast(t('سُجّل الطلب'));
   });
 }
 
@@ -445,24 +458,24 @@ function deliver(q) {
   const deduct = input({ type: 'checkbox' });
   deduct.checked = q.lines.length > 0;
   const { balance } = stock(db.moves);
-  openDialog('تسليم الطلب', [
+  openDialog(t('تسليم الطلب'), [
     h('p', null, `${q.label}: ${linesText(q)}`),
-    q.lines.length > 0 && table(['الصنف', 'المطلوب', 'في المخزن'], q.lines.map((l) => [itemName(l.item), l.qty, balance[l.item] ?? 0])),
-    h('div', { class: 'fields' }, field('تاريخ التسليم', date, 'wide')),
-    q.lines.length > 0 && h('label', { class: 'check' }, deduct, 'خصم الكمية من المخزن'),
+    q.lines.length > 0 && table([t('الصنف'), t('المطلوب'), t('في المخزن')], q.lines.map((l) => [itemName(l.item), l.qty, balance[l.item] ?? 0])),
+    h('div', { class: 'fields' }, field(t('تاريخ التسليم'), date, 'wide')),
+    q.lines.length > 0 && h('label', { class: 'check' }, deduct, t('خصم الكمية من المخزن')),
   ], () => {
     if (deduct.checked) {
       const room = roomById(q.room);
-      const moves = q.lines.map((l, i) => ({ id: uid(), item: l.item, type: 'out', qty: l.qty, date: date.value, ts: Date.now() + i, base: room?.base ?? '', note: `غرفة ${q.label}`, req: q.id }));
-      if (!allowedChange(db.moves, [...db.moves, ...moves])) { toast('الرصيد لا يكفي. سجّل الدخول للمخزن، أو ألغِ الخصم'); return false; }
+      const moves = q.lines.map((l, i) => ({ id: uid(), item: l.item, type: 'out', qty: l.qty, date: date.value, ts: Date.now() + i, base: room?.base ?? '', note: t`غرفة ${q.label}`, req: q.id }));
+      if (!allowedChange(db.moves, [...db.moves, ...moves])) { toast(t('الرصيد لا يكفي. سجّل الدخول للمخزن، أو ألغِ الخصم')); return false; }
       db.moves.push(...moves);
     }
     q.status = 'done';
     q.doneDate = date.value;
     const room = roomById(q.room);
-    if (room) logRoom(room, `تسليم: ${linesText(q)}`);
+    if (room) logRoom(room, t`تسليم: ${linesText(q)}`);
     save();
-  }, 'تأكيد التسليم');
+  }, t('تأكيد التسليم'));
 }
 
 function renderRequests() {
@@ -473,9 +486,9 @@ function renderRequests() {
   if (ui.reqStatus === 'pending') for (const q of list) for (const l of q.lines) need[l.item] = (need[l.item] ?? 0) + l.qty;
   const { balance } = stock(db.moves);
   const undo = (q) => {
-    if (!confirm('إرجاع الطلب إلى المنتظرة؟ تُلغى حركات المخزن المرتبطة به.')) return;
+    if (!confirm(t('إرجاع الطلب إلى المنتظرة؟ تُلغى حركات المخزن المرتبطة به.'))) return;
     const moves = db.moves.filter((m) => m.req !== q.id);
-    if (!allowedChange(db.moves, moves)) return toast('لا يمكن التراجع: الرصيد سيصبح سالباً');
+    if (!allowedChange(db.moves, moves)) return toast(t('لا يمكن التراجع: الرصيد سيصبح سالباً'));
     db.moves = moves;
     q.status = 'pending';
     q.doneDate = '';
@@ -484,38 +497,38 @@ function renderRequests() {
   };
   return [
     baseSwitch(),
-    h('div', { class: 'segmented', role: 'group' }, Object.entries(REQ).map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(ui.reqStatus === k), onclick: () => { ui.reqStatus = k; render(); } }, t))),
-    h('div', { class: 'row tools' }, btn('+ طلب جديد', () => editRequest(), 'primary'),
-      btn('تصدير', () => exportCsv('requests', [['التاريخ', 'الغرفة والبلوك', 'الشركة', 'الطلب', 'الحالة', 'تاريخ التسليم'], ...list.map((q) => [q.date, q.label, company(q), linesText(q), REQ[q.status], q.doneDate])]))),
-    Object.keys(need).length > 0 && panel('مجموع المطلوب مقارنة بالمخزن', table(['الصنف', 'المطلوب', 'في المخزن', 'الناقص'],
+    h('div', { class: 'segmented', role: 'group' }, Object.entries(REQ).map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(ui.reqStatus === k), onclick: () => { ui.reqStatus = k; render(); } }, t(label)))),
+    h('div', { class: 'row tools' }, btn(t('+ طلب جديد'), () => editRequest(), 'primary'),
+      btn(t('تصدير'), () => exportCsv('requests', [[t('التاريخ'), t('الغرفة والبلوك'), t('الشركة'), t('الطلب'), t('الحالة'), t('تاريخ التسليم')], ...list.map((q) => [q.date, q.label, company(q), linesText(q), t(REQ[q.status]), q.doneDate])]))),
+    Object.keys(need).length > 0 && panel(t('مجموع المطلوب مقارنة بالمخزن'), table([t('الصنف'), t('المطلوب'), t('في المخزن'), t('الناقص')],
       Object.entries(need).map(([id, n]) => [itemName(id), n, balance[id] ?? 0, Math.max(0, n - (balance[id] ?? 0)) || '—']))),
     ...list.map((q) => h('div', { class: 'panel card' },
-      h('div', null, h('strong', null, q.label), h('small', null, `${company(q)} · ${q.date}${q.doneDate ? ` · سُلّم ${q.doneDate}` : ''}`)),
+      h('div', null, h('strong', null, q.label), h('small', null, `${company(q)} · ${q.date}${q.doneDate ? t` · سُلّم ${q.doneDate}` : ''}`)),
       h('p', null, linesText(q)),
       h('div', { class: 'row' },
-        q.status === 'pending' && btn('تسليم', () => deliver(q), 'primary'),
-        q.status === 'pending' && btn('إلغاء', () => { if (confirm('إلغاء هذا الطلب؟')) { q.status = 'cancelled'; save(); render(); } }, 'danger'),
-        q.status !== 'pending' && btn('إرجاع إلى المنتظرة', () => undo(q))))),
-    !list.length && emptyNote(`لا توجد طلبات ${REQ[ui.reqStatus]}`),
+        q.status === 'pending' && btn(t('تسليم'), () => deliver(q), 'primary'),
+        q.status === 'pending' && btn(t('إلغاء'), () => { if (confirm(t('إلغاء هذا الطلب؟'))) { q.status = 'cancelled'; save(); render(); } }, 'danger'),
+        q.status !== 'pending' && btn(t('إرجاع إلى المنتظرة'), () => undo(q))))),
+    !list.length && emptyNote(t`لا توجد طلبات ${t(REQ[ui.reqStatus])}`),
   ];
 }
 
 // ---------- المخزن ----------
 function addMove(type, itemId) {
-  const item = select(db.items.map((i) => [i.id, i.name]), itemId ?? db.items[0]?.id);
+  const item = select(db.items.map((i) => [i.id, t(i.name)]), itemId ?? db.items[0]?.id);
   const qty = input({ type: 'number', min: type === 'count' ? 0 : 1, max: 100000, required: true, inputmode: 'numeric' });
   const date = input({ type: 'date', value: today(), max: today(), required: true });
   const base = select([['', '—'], ...baseOptions()], '');
-  const note = input({ placeholder: type === 'in' ? 'المورّد أو رقم الوصل' : type === 'out' ? 'إلى أين؟ من استلم؟' : 'من قام بالجرد' });
-  const title = { in: 'دخول للمخزن', out: 'خروج من المخزن', count: 'جرد (العدد الموجود فعلاً)' }[type];
-  openDialog(title, h('div', { class: 'fields' }, field('الصنف', item, 'wide'), field('العدد', qty), field('التاريخ', date),
-    type === 'out' && baseField(base, 'wide'), field('ملاحظة', note, 'wide')), () => {
+  const note = input({ placeholder: type === 'in' ? t('المورّد أو رقم الوصل') : type === 'out' ? t('إلى أين؟ من استلم؟') : t('من قام بالجرد') });
+  const title = { in: t('دخول للمخزن'), out: t('خروج من المخزن'), count: t('جرد (العدد الموجود فعلاً)') }[type];
+  openDialog(title, h('div', { class: 'fields' }, field(t('الصنف'), item, 'wide'), field(t('العدد'), qty), field(t('التاريخ'), date),
+    type === 'out' && baseField(base, 'wide'), field(t('ملاحظة'), note, 'wide')), () => {
     const n = Math.floor(Number(qty.value));
     const move = { id: uid(), item: item.value, type, qty: n, date: date.value, ts: Date.now(), base: type === 'out' ? base.value : '', note: clean(note.value), req: '' };
-    if (!allowedChange(db.moves, [...db.moves, move])) { toast('العدد أكبر من الموجود في المخزن'); return false; }
+    if (!allowedChange(db.moves, [...db.moves, move])) { toast(t('العدد أكبر من الموجود في المخزن')); return false; }
     db.moves.push(move);
     save();
-    toast('سُجّلت العملية');
+    toast(t('سُجّلت العملية'));
   });
 }
 
@@ -525,37 +538,43 @@ function renderStore() {
   const moves = sortMoves(db.moves).reverse().filter((m) => (!ui.moveItem || m.item === ui.moveItem)
     && (!ui.from || m.date >= ui.from) && (!ui.to || m.date <= ui.to));
   const bind = (key) => (e) => { ui[key] = e.target.value; render(); };
-  const row = (m) => [m.date, itemName(m.item), h('span', { class: `tag t-${m.type}` }, MOVE_TYPES[m.type]), m.qty, after[m.id],
+  const row = (m) => [m.date, itemName(m.item), h('span', { class: `tag t-${m.type}` }, t(MOVE_TYPES[m.type])), m.qty, after[m.id],
     [m.base && baseName(m.base), m.note].filter(Boolean).join(' · '),
-    btn('حذف', () => {
-      if (!confirm(`حذف حركة «${MOVE_TYPES[m.type]} ${itemName(m.item)} ${m.qty}»؟`)) return;
+    btn(t('حذف'), () => {
+      if (!confirm(t`حذف حركة «${t(MOVE_TYPES[m.type])} ${itemName(m.item)} ${m.qty}»؟`)) return;
       const rest = db.moves.filter((x) => x.id !== m.id);
-      if (!allowedChange(db.moves, rest)) return toast('لا يمكن الحذف: الرصيد سيصبح سالباً');
+      if (!allowedChange(db.moves, rest)) return toast(t('لا يمكن الحذف: الرصيد سيصبح سالباً'));
       db.moves = rest;
       save();
       render();
     }, 'danger small')];
   return [
-    h('p', { class: 'hint' }, 'مخزن مشترك بين كل القواعد.'),
-    Object.values(balance).some((n) => n < 0) && h('p', { class: 'alert' }, 'رصيد سالب: غالباً أخرج جهازان من نفس الصنف. قم بعملية «جرد» لتصحيحه.'),
-    h('div', { class: 'row tools' }, btn('+ دخول', () => addMove('in'), 'primary'), btn('− خروج', () => addMove('out')), btn('جرد', () => addMove('count'))),
+    h('p', { class: 'hint' }, t('مخزن مشترك بين كل القواعد.')),
+    Object.values(balance).some((n) => n < 0) && h('p', { class: 'alert' }, t('رصيد سالب: غالباً أخرج جهازان من نفس الصنف. قم بعملية «جرد» لتصحيحه.')),
+    h('div', { class: 'row tools' }, btn(t('+ دخول'), () => addMove('in'), 'primary'), btn(t('− خروج'), () => addMove('out')), btn(t('جرد'), () => addMove('count'))),
     h('div', { class: 'stock' }, db.items.map((i) => {
       const n = balance[i.id] ?? 0;
-      return h('div', { class: `sum${i.min > 0 && n <= i.min ? ' warn' : ''}` }, h('span', null, i.name), h('b', null, String(n)),
-        i.min > 0 && n <= i.min && h('small', null, `الحد الأدنى ${i.min}`));
+      return h('div', { class: `sum${i.min > 0 && n <= i.min ? ' warn' : ''}` }, h('span', null, t(i.name)), h('b', null, String(n)),
+        i.min > 0 && n <= i.min && h('small', null, t`الحد الأدنى ${i.min}`));
     })),
-    panel('حركة المخزن',
+    nameList('items', t('أصناف المخزن (والحد الأدنى للتنبيه)'), db.items, {
+      show: (v) => t(v),
+      add: { min: 0 },
+      used: (i) => db.moves.some((m) => m.item === i.id) || db.requests.some((q) => q.lines.some((l) => l.item === i.id)),
+      extra: (i) => input({ type: 'number', class: 'min', min: 0, value: i.min, 'aria-label': t`الحد الأدنى: ${t(i.name)}`, onchange: (e) => { i.min = Math.max(0, Math.floor(Number(e.target.value)) || 0); e.target.value = i.min; save(); render(); } }),
+    }),
+    panel(t('حركة المخزن'),
       h('div', { class: 'fields three' },
-        field('من تاريخ', input({ type: 'date', value: ui.from, onchange: bind('from') })),
-        field('إلى تاريخ', input({ type: 'date', value: ui.to, onchange: bind('to') })),
-        field('الصنف', select([['', 'كل الأصناف'], ...db.items.map((i) => [i.id, i.name])], ui.moveItem, { onchange: bind('moveItem') }))),
-      table(['الصنف', 'دخل', 'خرج', 'الرصيد الآن'], db.items.filter((i) => !ui.moveItem || i.id === ui.moveItem)
-        .map((i) => [i.name, totals[i.id]?.in ?? 0, totals[i.id]?.out ?? 0, balance[i.id] ?? 0])),
-      h('h2', { class: 'sub' }, 'سجل العمليات'),
-      moves.length ? table(['التاريخ', 'الصنف', 'العملية', 'العدد', 'الرصيد', 'ملاحظة', ''], moves.slice(0, 200).map(row)) : emptyNote('لا توجد عمليات'),
-      moves.length > 200 && h('p', { class: 'hint' }, 'تظهر آخر 200 عملية. حدّد تاريخاً، أو صدّر الملف لرؤية الكل.'),
-      btn('تصدير السجل', () => exportCsv('store', [['التاريخ', 'الصنف', 'العملية', 'العدد', 'الرصيد', 'القاعدة', 'ملاحظة'],
-        ...moves.map((m) => [m.date, itemName(m.item), MOVE_TYPES[m.type], m.qty, after[m.id], m.base ? baseName(m.base) : '', m.note])]), 'ghost block')),
+        field(t('من تاريخ'), input({ type: 'date', value: ui.from, onchange: bind('from') })),
+        field(t('إلى تاريخ'), input({ type: 'date', value: ui.to, onchange: bind('to') })),
+        field(t('الصنف'), select([['', t('كل الأصناف')], ...db.items.map((i) => [i.id, t(i.name)])], ui.moveItem, { onchange: bind('moveItem') }))),
+      table([t('الصنف'), t('دخل'), t('خرج'), t('الرصيد الآن')], db.items.filter((i) => !ui.moveItem || i.id === ui.moveItem)
+        .map((i) => [t(i.name), totals[i.id]?.in ?? 0, totals[i.id]?.out ?? 0, balance[i.id] ?? 0])),
+      h('h2', { class: 'sub' }, t('سجل العمليات')),
+      moves.length ? table([t('التاريخ'), t('الصنف'), t('العملية'), t('العدد'), t('الرصيد'), t('ملاحظة'), ''], moves.slice(0, 200).map(row)) : emptyNote(t('لا توجد عمليات')),
+      moves.length > 200 && h('p', { class: 'hint' }, t('تظهر آخر 200 عملية. حدّد تاريخاً، أو صدّر الملف لرؤية الكل.')),
+      btn(t('تصدير السجل'), () => exportCsv('store', [[t('التاريخ'), t('الصنف'), t('العملية'), t('العدد'), t('الرصيد'), t('القاعدة'), t('ملاحظة')],
+        ...moves.map((m) => [m.date, itemName(m.item), t(MOVE_TYPES[m.type]), m.qty, after[m.id], m.base ? baseName(m.base) : '', m.note])]), 'ghost block')),
   ];
 }
 
@@ -573,42 +592,43 @@ async function restore(e) {
   if (!file) return;
   let data;
   try { data = JSON.parse(await file.text()); } catch { data = null; }
-  if (!isValidState(data)) return toast('الملف ليس نسخة احتياطية صالحة');
-  if (!confirm(`استبدال كل البيانات الحالية (${db.rooms.length} غرفة) بالنسخة (${data.rooms.length} غرفة)${config ? ' على كل الأجهزة' : ''}؟`)) return;
+  if (!isValidState(data)) return toast(t('الملف ليس نسخة احتياطية صالحة'));
+  if (!confirm(t`استبدال كل البيانات الحالية (${db.rooms.length} غرفة) بالنسخة (${data.rooms.length} غرفة)${config ? t(' على كل الأجهزة') : ''}؟`)) return;
   db = data;
   save();
   render();
-  toast('تمت الاستعادة');
+  toast(t('تمت الاستعادة'));
 }
 
-function nameList(title, list, { used, extra, add, remove, sorted }) {
-  const name = input({ placeholder: 'الاسم', required: true });
-  return panel(title,
+function nameList(id, title, list, { used, extra, add, remove, sorted, show = (v) => v }) {
+  const name = input({ placeholder: t('الاسم'), required: true });
+  return fold(id, `${title} (${list.length})`,
     h('ul', { class: 'names' }, (sorted ? sorted() : list).map((x) => h('li', null,
-      input({ value: x.name, 'aria-label': `${title}: الاسم`, onchange: (e) => {
+      input({ value: show(x.name), 'aria-label': t`${title}: الاسم`, onchange: (e) => {
         const v = clean(e.target.value);
-        if (!v || list.some((y) => y !== x && sameText(y.name, v))) { e.target.value = x.name; return toast('الاسم فارغ أو مكرر'); }
+        if (v === show(x.name)) return;
+        if (!v || list.some((y) => y !== x && sameText(y.name, v))) { e.target.value = show(x.name); return toast(t('الاسم فارغ أو مكرر')); }
         x.name = v;
         save();
-        toast('حُفظ');
+        toast(t('حُفظ'));
       } }),
       extra?.(x),
-      used && btn('حذف', () => {
-        if (used(x)) return toast('لا يمكن الحذف: مستعمل في غرف أو طلبات أو في المخزن');
-        if (!confirm(`حذف «${x.name}»؟`)) return;
+      used && btn(t('حذف'), () => {
+        if (used(x)) return toast(t('لا يمكن الحذف: مستعمل في غرف أو طلبات أو في المخزن'));
+        if (!confirm(t`حذف «${show(x.name)}»؟`)) return;
         list.splice(list.indexOf(x), 1);
         save();
         render();
       }, 'danger small'),
-      remove && list.length > 1 && btn('حذف', () => remove(x), 'danger small')))),
+      remove && list.length > 1 && btn(t('حذف'), () => remove(x), 'danger small')))),
     add && h('form', { class: 'row addline', onsubmit: (e) => {
       e.preventDefault();
       const v = clean(name.value);
-      if (!v || list.some((y) => sameText(y.name, v))) return toast('الاسم فارغ أو مكرر');
+      if (!v || list.some((y) => sameText(y.name, v))) return toast(t('الاسم فارغ أو مكرر'));
       list.push({ id: uid(), name: v, ...add });
       save();
       render();
-    } }, name, h('button', { type: 'submit', class: 'btn primary' }, 'إضافة')));
+    } }, name, h('button', { type: 'submit', class: 'btn primary' }, t('إضافة'))));
 }
 
 const THEMES = { brown: 'بنّي', teal: 'زمردي', ocean: 'محيط', sunset: 'غروب', night: 'ليلي 🌙' };
@@ -620,7 +640,7 @@ function applyTheme() {
 
 function removeBase(base) {
   const rooms = new Set(db.rooms.filter((r) => r.base === base.id).map((r) => r.id));
-  if (!confirm(rooms.size ? `حذف «${base.name}» ومعها ${rooms.size} غرفة وطلباتها وبلاغاتها؟ لا يمكن التراجع.` : `حذف «${base.name}»؟`)) return;
+  if (!confirm(rooms.size ? t`حذف «${base.name}» ومعها ${rooms.size} غرفة وطلباتها وبلاغاتها؟ لا يمكن التراجع.` : t`حذف «${base.name}»؟`)) return;
   removeRooms(rooms);
   db.bases.splice(db.bases.indexOf(base), 1);
   db.requests = db.requests.filter((q) => q.base !== base.id);
@@ -630,12 +650,12 @@ function removeBase(base) {
 }
 
 function syncPanel() {
-  if (!config) return panel('المزامنة بين الأجهزة', h('p', { class: 'hint' }, 'غير مفعّلة بعد: البيانات على هذا الجهاز فقط. خطوات التفعيل في ملف README.'));
-  return panel('المزامنة بين الأجهزة',
-    h('p', null, `✅ متصل بحساب: ${user?.email ?? ''}`),
-    btn('تسجيل الخروج من هذا الجهاز', async () => {
-      if (syncState !== 'online' && !confirm('قد توجد تعديلات لم تُرفع بعد وستضيع. متابعة؟')) return;
-      if (syncState === 'online' && !confirm('تسجيل الخروج؟ تُمسح البيانات من هذا الجهاز وتبقى في الحساب.')) return;
+  if (!config) return panel(t('المزامنة بين الأجهزة'), h('p', { class: 'hint' }, t('غير مفعّلة بعد: البيانات على هذا الجهاز فقط. خطوات التفعيل في ملف README.')));
+  return panel(t('المزامنة بين الأجهزة'),
+    h('p', null, t`✅ متصل بحساب: ${user?.email ?? ''}`),
+    btn(t('تسجيل الخروج من هذا الجهاز'), async () => {
+      if (syncState !== 'online' && !confirm(t('قد توجد تعديلات لم تُرفع بعد وستضيع. متابعة؟'))) return;
+      if (syncState === 'online' && !confirm(t('تسجيل الخروج؟ تُمسح البيانات من هذا الجهاز وتبقى في الحساب.'))) return;
       await sync.logout();
       localStorage.removeItem(KEY);
       localStorage.removeItem('iqama.linked');
@@ -646,18 +666,12 @@ function syncPanel() {
 function renderSettings() {
   return [
     syncPanel(),
-    nameList('الشركات المتعاقدة', db.companies, { add: {}, used: (c) => db.rooms.some((r) => r.company === c.id) }),
-    nameList('القواعد (Base)', db.bases, { add: {}, remove: removeBase, sorted: sortedBases }),
-    nameList('أصناف المخزن (والحد الأدنى للتنبيه)', db.items, {
-      add: { min: 0 },
-      used: (i) => db.moves.some((m) => m.item === i.id) || db.requests.some((q) => q.lines.some((l) => l.item === i.id)),
-      extra: (i) => input({ type: 'number', class: 'min', min: 0, value: i.min, 'aria-label': `الحد الأدنى: ${i.name}`, onchange: (e) => { i.min = Math.max(0, Math.floor(Number(e.target.value)) || 0); e.target.value = i.min; save(); render(); } }),
-    }),
-    panel('النسخ الاحتياطي',
-      h('p', { class: 'hint' }, config ? 'احفظ نسخة من حين لآخر تحسباً لحذف بالخطأ.' : 'البيانات محفوظة على هذا الجهاز فقط. احفظ نسخة كل أسبوع وأرسلها إلى بريدك.'),
-      h('div', { class: 'row' }, btn('حفظ نسخة احتياطية', backup, 'primary'),
-        h('label', { class: 'btn ghost' }, 'استعادة نسخة', h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: restore })))),
-    panel('الألوان', h('div', { class: 'row' }, Object.entries(THEMES).map(([k, t]) => btn(t, () => { prefs.theme = k; savePrefs(); applyTheme(); render(); }, prefs.theme === k ? 'primary' : 'ghost')))),
+    nameList('companies', t('الشركات المتعاقدة'), db.companies, { add: {}, used: (c) => db.rooms.some((r) => r.company === c.id) }),
+    nameList('bases', t('القواعد (Base)'), db.bases, { add: {}, remove: removeBase, sorted: sortedBases }),
+    panel(t('النسخ الاحتياطي'),
+      h('p', { class: 'hint' }, config ? t('احفظ نسخة من حين لآخر تحسباً لحذف بالخطأ.') : t('البيانات محفوظة على هذا الجهاز فقط. احفظ نسخة كل أسبوع وأرسلها إلى بريدك.')),
+      h('div', { class: 'row' }, btn(t('حفظ نسخة احتياطية'), backup, 'primary'),
+        h('label', { class: 'btn ghost' }, t('استعادة نسخة'), h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: restore })))),
   ];
 }
 
@@ -667,34 +681,34 @@ const matchRooms = (rooms, text) => rooms.filter((r) => sameText(roomLabel(r), t
 
 function editIssue(room) {
   const rooms = sortRooms(inBase(db.rooms));
-  const pick = input({ required: true, list: 'roomList', placeholder: 'رقم الغرفة', value: room ? roomLabel(room) : '' });
-  const kind = select(FAULT_KINDS.map((k) => [k, k]), FAULT_KINDS[0]);
-  const text = h('textarea', { rows: 3, required: true, placeholder: 'ما هو الخلل؟' });
-  const by = input({ placeholder: 'من أخبرك؟ (اختياري)' });
+  const pick = input({ required: true, list: 'roomList', placeholder: t('رقم الغرفة'), value: room ? roomLabel(room) : '' });
+  const kind = select(FAULT_KINDS.map((k) => [k, t(k)]), FAULT_KINDS[0]);
+  const text = h('textarea', { rows: 3, required: true, placeholder: t('ما هو الخلل؟') });
+  const by = input({ placeholder: t('من أخبرك؟ (اختياري)') });
   const date = input({ type: 'date', value: today(), max: today(), required: true });
   const urgent = input({ type: 'checkbox' });
   const mark = input({ type: 'checkbox' });
   mark.checked = true;
-  openDialog('بلاغ عطل', [
+  openDialog(t('بلاغ عطل'), [
     h('datalist', { id: 'roomList' }, rooms.map((r) => h('option', { value: roomLabel(r) }))),
-    h('div', { class: 'fields' }, field('الغرفة', pick, 'wide'), field('نوع الخلل', kind, 'wide'), field('الوصف', text, 'wide'), field('المُبلِّغ', by), field('التاريخ', date)),
-    h('label', { class: 'check' }, urgent, '⚠️ عاجل'),
-    h('label', { class: 'check' }, mark, 'إن كانت الغرفة فارغة جاهزة، ضعها «تحتاج صيانة»'),
+    h('div', { class: 'fields' }, field(t('الغرفة'), pick, 'wide'), field(t('نوع الخلل'), kind, 'wide'), field(t('الوصف'), text, 'wide'), field(t('المُبلِّغ'), by), field(t('التاريخ'), date)),
+    h('label', { class: 'check' }, urgent, t('⚠️ عاجل')),
+    h('label', { class: 'check' }, mark, t('إن كانت الغرفة فارغة جاهزة، ضعها «تحتاج صيانة»')),
   ], () => {
     const value = clean(pick.value);
     const matches = matchRooms(rooms, value);
-    if (matches.length > 1) { toast('الرقم موجود في أكثر من بلوك، اختر من القائمة'); return false; }
+    if (matches.length > 1) { toast(t('الرقم موجود في أكثر من بلوك، اختر من القائمة')); return false; }
     if (!value || !text.value.trim()) return false;
     const found = matches[0];
     // لا يضيع البلاغ إن كانت الغرفة غير مسجلة
-    if (!found && !confirm(`الغرفة «${value}» غير مسجلة. حفظ البلاغ على أي حال؟`)) return false;
+    if (!found && !confirm(t`الغرفة «${value}» غير مسجلة. حفظ البلاغ على أي حال؟`)) return false;
     db.issues.push({ id: uid(), base: ui.base, room: found?.id ?? '', label: found ? roomLabel(found) : value, kind: kind.value, text: text.value.trim(), by: clean(by.value), date: date.value, urgent: urgent.checked, status: 'open', doneDate: '' });
     if (found) {
-      logRoom(found, `بلاغ عطل: ${kind.value} — ${text.value.trim()}`);
+      logRoom(found, t`بلاغ عطل: ${t(kind.value)} — ${text.value.trim()}`);
       if (mark.checked && found.status === 'ready') applyRoom(found, { status: 'needs' });
     }
     save();
-    toast('سُجّل البلاغ');
+    toast(t('سُجّل البلاغ'));
   });
 }
 
@@ -704,10 +718,10 @@ function moveIssue(issue, status) {
   issue.doneDate = status === 'done' ? today() : '';
   const room = roomById(issue.room);
   if (room) {
-    logRoom(room, `${ISSUE_STATUS[status]}: ${issue.kind} — ${issue.text}`);
+    logRoom(room, `${t(ISSUE_STATUS[status])}: ${t(issue.kind)} — ${issue.text}`);
     if (status === 'progress' && room.status === 'needs') applyRoom(room, { status: 'repair' });
     if (status === 'done' && (room.status === 'needs' || room.status === 'repair') && !hasIssue(room.id)
-      && confirm(`هل أصبحت الغرفة ${room.num} فارغة جاهزة؟`)) applyRoom(room, { status: 'ready' });
+      && confirm(t`هل أصبحت الغرفة ${room.num} فارغة جاهزة؟`)) applyRoom(room, { status: 'ready' });
   }
   save();
   render();
@@ -719,31 +733,61 @@ function renderIssues() {
     .sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.date.localeCompare(a.date));
   return [
     baseSwitch(),
-    h('div', { class: 'segmented', role: 'group' }, Object.entries(ISSUE_STATUS).map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(ui.issueStatus === k), onclick: () => { ui.issueStatus = k; render(); } }, `${t} (${all.filter((f) => f.status === k).length})`))),
-    h('div', { class: 'row tools' }, btn('🛠 بلاغ جديد', () => editIssue(), 'primary'),
-      btn('تصدير', () => exportCsv('faults', [['التاريخ', 'الغرفة', 'النوع', 'الوصف', 'المبلّغ', 'عاجل', 'الحالة', 'تاريخ الإصلاح'], ...all.map((f) => [f.date, f.label, f.kind, f.text, f.by, f.urgent ? 'نعم' : '', ISSUE_STATUS[f.status], f.doneDate])]))),
+    h('div', { class: 'segmented', role: 'group' }, Object.entries(ISSUE_STATUS).map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(ui.issueStatus === k), onclick: () => { ui.issueStatus = k; render(); } }, `${t(label)} (${all.filter((f) => f.status === k).length})`))),
+    h('div', { class: 'row tools' }, btn(t('🛠 بلاغ جديد'), () => editIssue(), 'primary'),
+      btn(t('تصدير'), () => exportCsv('faults', [[t('التاريخ'), t('الغرفة'), t('النوع'), t('الوصف'), t('المبلّغ'), t('عاجل'), t('الحالة'), t('تاريخ الإصلاح')], ...all.map((f) => [f.date, f.label, t(f.kind), f.text, f.by, f.urgent ? t('نعم') : '', t(ISSUE_STATUS[f.status]), f.doneDate])]))),
     ...list.map((f) => h('div', { class: `panel card${f.urgent && f.status !== 'done' ? ' urgent' : ''}` },
-      h('div', null, h('strong', null, `${f.urgent ? '⚠️ ' : ''}${f.label} — ${f.kind}`), h('small', null, [f.date, f.by && `المبلّغ: ${f.by}`, f.doneDate && `أُصلح ${f.doneDate}`].filter(Boolean).join(' · '))),
+      h('div', null, h('strong', null, `${f.urgent ? '⚠️ ' : ''}${f.label} — ${t(f.kind)}`), h('small', null, [f.date, f.by && t`المبلّغ: ${f.by}`, f.doneDate && t`أُصلح ${f.doneDate}`].filter(Boolean).join(' · '))),
       h('p', null, f.text),
       h('div', { class: 'row' },
-        f.status === 'open' && btn('بدأ الإصلاح', () => moveIssue(f, 'progress')),
-        f.status !== 'done' && btn('تم الإصلاح ✅', () => moveIssue(f, 'done'), 'primary'),
-        f.status === 'done' && btn('إعادة فتح', () => moveIssue(f, 'open')),
-        btn('حذف', () => { if (confirm('حذف هذا البلاغ؟')) { db.issues.splice(db.issues.indexOf(f), 1); save(); render(); } }, 'danger')))),
-    !list.length && emptyNote('لا توجد بلاغات هنا'),
+        f.status === 'open' && btn(t('بدأ الإصلاح'), () => moveIssue(f, 'progress')),
+        f.status !== 'done' && btn(t('تم الإصلاح ✅'), () => moveIssue(f, 'done'), 'primary'),
+        f.status === 'done' && btn(t('إعادة فتح'), () => moveIssue(f, 'open')),
+        btn(t('حذف'), () => { if (confirm(t('حذف هذا البلاغ؟'))) { db.issues.splice(db.issues.indexOf(f), 1); save(); render(); } }, 'danger')))),
+    !list.length && emptyNote(t('لا توجد بلاغات هنا')),
   ];
 }
 
 // ---------- الدخول ----------
 function renderLogin() {
-  const email = input({ type: 'email', required: true, placeholder: 'البريد الإلكتروني', autocomplete: 'username', dir: 'ltr' });
-  const password = input({ type: 'password', required: true, placeholder: 'كلمة المرور', autocomplete: 'current-password', dir: 'ltr' });
+  const email = input({ type: 'email', required: true, placeholder: t('البريد الإلكتروني'), autocomplete: 'username', dir: 'ltr' });
+  const password = input({ type: 'password', required: true, placeholder: t('كلمة المرور'), autocomplete: 'current-password', dir: 'ltr' });
   return [h('form', { class: 'panel login', onsubmit: (e) => { e.preventDefault(); ui.loginError = ''; sync?.login(email.value.trim(), password.value); } },
-    h('h2', null, '☁️ الدخول'),
-    h('p', { class: 'hint' }, 'ادخل بنفس الحساب على كل أجهزتك لتظهر نفس البيانات.'),
+    h('h2', null, t('☁️ الدخول')),
+    h('p', { class: 'hint' }, t('ادخل بنفس الحساب على كل أجهزتك لتظهر نفس البيانات.')),
     ui.loginError && h('p', { class: 'alert' }, ui.loginError),
     email, password,
-    h('button', { type: 'submit', class: 'btn primary block', disabled: !sync }, sync ? 'دخول' : 'جارٍ التحميل…'))];
+    h('button', { type: 'submit', class: 'btn primary block', disabled: !sync }, sync ? t('تسجيل الدخول') : t('جارٍ التحميل…')))];
+}
+
+// ---------- قائمتا اللغة والألوان ----------
+function popup(button, items) {
+  const menu = button.nextElementSibling;
+  button.addEventListener('click', () => {
+    const show = menu.hidden;
+    for (const m of document.querySelectorAll('.menu')) m.hidden = true;
+    menu.replaceChildren(...items());
+    menu.hidden = !show;
+  });
+}
+document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) for (const m of document.querySelectorAll('.menu')) m.hidden = true; });
+const menuItem = (label, active, onclick) => h('button', { type: 'button', 'aria-pressed': String(active), onclick: (e) => { e.currentTarget.parentElement.hidden = true; onclick(); } }, label);
+
+popup($('themeBtn'), () => Object.entries(THEMES).map(([k, name]) => {
+  const item = menuItem(t(name), prefs.theme === k, () => { prefs.theme = k; savePrefs(); applyTheme(); });
+  item.prepend(h('i', { class: `swatch sw-${k}` }));
+  return item;
+}));
+popup($('langBtn'), () => Object.entries(LANGS).map(([k, name]) => menuItem(name, prefs.lang === k, () => { prefs.lang = k; savePrefs(); applyLang(); setSyncState(syncState); render(); })));
+
+// النصوص الثابتة في الصفحة، واتجاهها
+function applyLang() {
+  prefs.lang = setLang(prefs.lang);
+  document.documentElement.lang = prefs.lang;
+  document.documentElement.dir = prefs.lang === 'ar' ? 'rtl' : 'ltr';
+  document.title = t('إدارة الإقامة — الغرف والمخزن');
+  for (const el of document.querySelectorAll('[data-i]')) el.textContent = t(el.dataset.i);
+  for (const el of document.querySelectorAll('[data-label]')) { el.setAttribute('aria-label', t(el.dataset.label)); el.title = t(el.dataset.label); }
 }
 
 const VIEWS = { home: renderHome, rooms: renderRooms, issues: renderIssues, requests: renderRequests, store: renderStore, settings: renderSettings };
@@ -751,7 +795,8 @@ const SYNC_LABEL = { local: 'على هذا الجهاز', signedout: 'غير م�
 function setSyncState(state) {
   syncState = state;
   $('syncDot').className = `sync-dot ${state}`;
-  $('syncText').textContent = SYNC_LABEL[state];
+  $('syncText').textContent = t(SYNC_LABEL[state]);
+  $('syncText').parentElement.title = t(SYNC_LABEL[state]);
 }
 const badge = (id, n) => { $(id).hidden = !n; $(id).textContent = n; };
 function render() {
@@ -761,15 +806,15 @@ function render() {
   $('printBtn').hidden = Boolean(locked);
   ui.redraw = null;
   if (locked) {
-    $('view').replaceChildren(...(user && syncState === 'connecting' ? [emptyNote('جارٍ تحميل البيانات…')]
-      : user ? [emptyNote(ui.loginError, btn('تسجيل الخروج', async () => { await sync.logout(); location.reload(); }))] : renderLogin()));
+    $('view').replaceChildren(...(user && syncState === 'connecting' ? [emptyNote(t('جارٍ تحميل البيانات…'))]
+      : user ? [emptyNote(ui.loginError, btn(t('تسجيل الخروج'), async () => { await sync.logout(); location.reload(); }))] : renderLogin()));
     return;
   }
   for (const b of document.querySelectorAll('.tabs button')) b.toggleAttribute('aria-current', b.dataset.tab === ui.tab);
   badge('pendingCount', db.requests.filter((q) => q.status === 'pending').length);
   badge('issueCount', db.issues.filter((f) => f.status !== 'done').length);
   badge('lowCount', lowItems().length);
-  $('printTitle').textContent = `${document.querySelector(`[data-tab=${ui.tab}]`).childNodes[1].textContent.trim()} — ${ui.tab === 'store' ? 'المخزن المشترك' : baseName(ui.base)} — ${today()}`;
+  $('printTitle').textContent = `${document.querySelector(`[data-tab=${ui.tab}] [data-i]`).textContent} — ${ui.tab === 'store' ? t('المخزن المشترك') : baseName(ui.base)} — ${today()}`;
   $('view').replaceChildren(...VIEWS[ui.tab]().flat().filter(Boolean));
 }
 
@@ -800,6 +845,7 @@ function refresh() {
 }
 
 applyTheme();
+applyLang();
 setSyncState(syncState);
 render();
 if (config) {
@@ -812,7 +858,7 @@ if (config) {
     beforeReplace: () => {
       if (!db.rooms.length && !db.moves.length && !db.issues.length) return;
       download(`iqama-before-sync-${today()}.json`, JSON.stringify(db), 'application/json');
-      alert('ستظهر الآن بيانات الحساب. نُزّلت نسخة من البيانات التي كانت على هذا الجهاز.');
+      alert(t('ستظهر الآن بيانات الحساب. نُزّلت نسخة من البيانات التي كانت على هذا الجهاز.'));
     },
   }).then((s) => { sync = s; render(); }).catch((e) => { ui.loginError = e.message; render(); });
 }
