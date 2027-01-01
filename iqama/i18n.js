@@ -29,6 +29,9 @@ export const FR = {
   'تبديل {0} — {1} — {2}': 'Relève {0} — {1} — {2}', 'تبديل {0}': 'Relève {0}', 'يوم التبديل: {0}': 'Jour de relève : {0}', 'يغادر': 'Part', 'يصل': 'Arrive',
   'للتحضير (قطعة لكل واصل: {0})': 'À préparer (une pièce par arrivant : {0})', 'تعذّر النسخ على هذا الجهاز': 'Copie impossible sur cet appareil',
   '🔄 تبديل {0}: {1} ({2} غرفة)': '🔄 Relève {0} : {1} ({2} ch.)', 'يوم وصول الفوج أ': 'Jour d’arrivée de l’équipe A',
+  // الأجهزة والمشرفون
+  'أدخل إيميل الشركة وكلمة المرور مرة واحدة، ويبقى هذا الجهاز متزامناً. بلا كود تفعيل.': 'Saisissez l’e-mail de l’entreprise et le mot de passe une seule fois : l’appareil reste synchronisé. Sans code d’activation.',
+  'اسمك (المشرف أو الاستقبال)': 'Votre nom (superviseur ou réception)', 'اكتب اسمك': 'Votre nom', 'هذا الجهاز': 'Cet appareil', 'اسم المشرف (يظهر بجانب ما تسجله)': 'Nom du superviseur (affiché sur vos saisies)', 'سجّله: {0}': 'Saisi par : {0}',
   // المغسلة (الدفعات)
   'المغسلة': 'Laverie', 'من المخزن': 'Du stock', 'من الغرف': 'Des chambres', '+ من المخزن': '+ Du stock', '+ من الغرف': '+ Des chambres',
   'إرسال أفرشة من المخزن': 'Envoi de literie du stock', 'إرسال أفرشة من الغرف': 'Envoi de literie des chambres', 'مثلاً: b809, b810': 'Ex. : b809, b810',
@@ -130,7 +133,7 @@ export const FR = {
   'هل أصبحت الغرفة {0} فارغة جاهزة؟': 'La chambre {0} est-elle maintenant prête ?', '🛠 بلاغ جديد': '🛠 Nouvelle panne', 'النوع': 'Type', 'المبلّغ': 'Signalé par', 'عاجل': 'Urgent', 'تاريخ الإصلاح': 'Réparé le',
   'المبلّغ: {0}': 'Signalé par : {0}', 'أُصلح {0}': 'réparé le {0}', 'بدأ الإصلاح': 'Commencer', 'تم الإصلاح ✅': 'Réparé ✅', 'إعادة فتح': 'Rouvrir', 'حذف هذا البلاغ؟': 'Supprimer ce signalement ?', 'لا توجد بلاغات هنا': 'Aucune panne ici',
   // الدخول
-  'البريد الإلكتروني': 'E-mail', 'كلمة المرور': 'Mot de passe', '☁️ الدخول': '☁️ Connexion', 'ادخل بنفس الحساب على كل أجهزتك لتظهر نفس البيانات.': 'Utilisez le même compte sur tous vos appareils pour voir les mêmes données.',
+  'البريد الإلكتروني': 'E-mail', 'كلمة المرور': 'Mot de passe', '☁️ الدخول': '☁️ Connexion', 
   'تسجيل الدخول': 'Se connecter', 'جارٍ التحميل…': 'Chargement…', 'جارٍ تحميل البيانات…': 'Chargement des données…', 'تسجيل الخروج': 'Se déconnecter', 'المخزن المشترك': 'Stock commun',
   'ستظهر الآن بيانات الحساب. نُزّلت نسخة من البيانات التي كانت على هذا الجهاز.': 'Les données du compte vont s’afficher. Une copie des données de cet appareil a été téléchargée.',
   'هذا الحساب غير مسموح له. أضف بريده في قواعد Firebase.': 'Ce compte n’est pas autorisé. Ajoutez son e-mail dans les règles Firebase.', 'خطأ في المزامنة: {0}': 'Erreur de synchro : {0}',
