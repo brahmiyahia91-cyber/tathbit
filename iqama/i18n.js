@@ -21,6 +21,14 @@ export const FR = {
   'منتظرة': 'En attente', 'تم تسليمها': 'Livrées', 'ملغاة': 'Annulées',
   'على هذا الجهاز': 'Sur cet appareil', 'غير مسجّل': 'Non connecté', 'جارٍ الاتصال…': 'Connexion…', 'متزامن': 'Synchronisé', 'جارٍ الرفع…': 'Envoi…', 'دون إنترنت': 'Hors ligne', 'خطأ في المزامنة': 'Erreur de synchro',
   'بنّي': 'Marron', 'زمردي': 'Émeraude', 'محيط': 'Océan', 'غروب': 'Coucher de soleil', 'ليلي 🌙': 'Nuit 🌙',
+  // المغسلة والتقرير
+  'إلى المغسلة': 'Vers la laverie', 'من المغسلة': 'Retour laverie', '🧺 إلى المغسلة': '🧺 Vers la laverie', '🧺 من المغسلة': '🧺 Retour laverie',
+  'إرسال إلى المغسلة': 'Envoi à la laverie', 'استلام من المغسلة': 'Réception de la laverie', 'المغسلة أو رقم الوصل': 'Laverie ou n° de bon', 'من استلم؟': 'Reçu par ?',
+  'العدد أكبر مما هو في المغسلة': 'Quantité supérieure à celle en laverie', 'في المغسلة: {0}': 'En laverie : {0}',
+  'المخزون': 'Quantités', 'الحركة': 'Mouvements', 'منذ {0} يوم': 'depuis {0} j', 'اليوم': 'aujourd’hui',
+  '📋 تقرير اليوم': '📋 Rapport du jour', 'تقرير الإقامة — {0}': 'Rapport de la résidence — {0}', 'الغرف: {0} · مشغولة: {1} · فارغة: {2}': 'Chambres : {0} · occupées : {1} · libres : {2}',
+  'أعطال لم تُصلَح ({0}):': 'Pannes non réparées ({0}) :', 'طلبات منتظرة ({0}):': 'Demandes en attente ({0}) :', 'أصناف قاربت على النفاد: {0}': 'Articles presque épuisés : {0}',
+  'نسخ': 'Copier', 'تم النسخ': 'Copié', 'حُدِّد النص، انسخه يدوياً': 'Texte sélectionné, copiez-le', 'إرسال عبر واتساب': 'Envoyer par WhatsApp',
   // الرأس والتبويبات
   'إدارة الإقامة': 'Gestion de résidence', 'إدارة الإقامة — الغرف والمخزن': 'Gestion de résidence — chambres et stock', 'الغرف والأعطال والمخزن': 'Chambres, pannes et stock',
   'الرئيسية': 'Accueil', 'الغرف': 'Chambres', 'الأعطال': 'Pannes', 'الطلبات': 'Demandes', 'المخزن': 'Stock', 'الإعدادات': 'Réglages',

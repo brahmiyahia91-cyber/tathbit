@@ -97,6 +97,7 @@ th, td { padding: 7px 6px; text-align: start; border-bottom: 1px solid var(--lin
 th { color: var(--muted); font-size: .7rem; white-space: nowrap; }
 td { font-weight: 600; }
 .tag { font-weight: 800; white-space: nowrap; }
+.t-wash, .t-back { color: var(--repair); }
 .t-in { color: var(--ready); } .t-out { color: var(--unusable); } .t-count { color: var(--occupied); }
 
 .card strong { display: block; font-weight: 800; }
@@ -135,6 +136,11 @@ summary { cursor: pointer; font-size: .82rem; font-weight: 800; color: var(--mut
 .menu button[aria-pressed=true] { background: var(--ps); color: var(--pd); }
 .swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); flex-shrink: 0; }
 .sw-brown { background: #8a5a34; } .sw-teal { background: #0f766e; } .sw-ocean { background: #2563eb; } .sw-sunset { background: #c2410c; } .sw-night { background: #0b1220; }
+.quick { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; }
+.segmented .badge { margin-inline-start: 5px; }
+a.btn { text-decoration: none; }
+.stock small { display: block; color: var(--muted); }
+.stock .warn small { color: inherit; }
 .fold summary { font-size: .95rem; font-weight: 800; color: var(--text); padding: 4px 0; }
 details.fold { margin-top: 0; }
 .fold[open] summary { margin-bottom: 12px; }

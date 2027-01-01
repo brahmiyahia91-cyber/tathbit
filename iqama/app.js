@@ -23,7 +23,7 @@ const config = window.IQAMA_FIREBASE;
 let sync = null;
 let user = null;
 let syncState = config ? 'connecting' : 'local';
-const ui = { open: new Set(), redraw: null, loginError: '', issueStatus: 'open', tab: 'home', base: '', block: '', company: '', status: '', q: '', group: 'block', selecting: false, selected: new Set(), reqStatus: 'pending', from: '', to: '', moveItem: '' };
+const ui = { storeTab: 'stock', open: new Set(), redraw: null, loginError: '', issueStatus: 'open', tab: 'home', base: '', block: '', company: '', status: '', q: '', group: 'block', selecting: false, selected: new Set(), reqStatus: 'pending', from: '', to: '', moveItem: '' };
 
 function mirror() {
   try {
@@ -152,7 +152,7 @@ function bar(c) {
 function renderHome() {
   const rooms = inBase(db.rooms);
   const c = countRooms(rooms);
-  const parts = [baseSwitch(), btn(t('🛠 تسجيل بلاغ عطل'), () => editIssue(), 'primary big')];
+  const parts = [baseSwitch(), h('div', { class: 'quick' }, btn(t('🛠 تسجيل بلاغ عطل'), () => editIssue(), 'primary big'), btn(t('📋 تقرير اليوم'), dailyReport, 'ghost big'))];
   if (!db.rooms.length) {
     parts.splice(1, 1);
     parts.push(panel(t('ابدأ في ثلاث خطوات'),
@@ -179,8 +179,8 @@ function renderHome() {
   const low = lowItems();
   parts.push(h('div', { class: 'summary three' },
     tile(t('بلاغات لم تُصلَح'), faults.length, faults.length ? 'warn' : '', () => go('issues', { issueStatus: faults.some((f) => f.status === 'open') ? 'open' : 'progress' })),
-    tile(t('طلبات منتظرة'), pending.length, '', () => go('requests', { reqStatus: 'pending' })),
-    tile(t('أصناف قاربت على النفاد'), low.length, low.length ? 'warn' : '', () => go('store'))));
+    tile(t('طلبات منتظرة'), pending.length, '', () => go('store', { storeTab: 'requests', reqStatus: 'pending' })),
+    tile(t('أصناف قاربت على النفاد'), low.length, low.length ? 'warn' : '', () => go('store', { storeTab: 'stock' }))));
   if (low.length) parts.push(h('p', { class: 'alert' }, t`تنبيه المخزن: ${low.map((i) => t(i.name)).join(t('، '))}`));
 
   const summaryRows = (groups) => groups.map(([name, list, open]) => {
@@ -478,7 +478,7 @@ function deliver(q) {
   }, t('تأكيد التسليم'));
 }
 
-function renderRequests() {
+function requestsView() {
   const list = inBase(db.requests).filter((q) => q.status === ui.reqStatus)
     .sort((a, b) => b.date.localeCompare(a.date));
   const company = (q) => { const r = roomById(q.room); return r ? companyName(r.company) : ''; };
@@ -519,13 +519,13 @@ function addMove(type, itemId) {
   const qty = input({ type: 'number', min: type === 'count' ? 0 : 1, max: 100000, required: true, inputmode: 'numeric' });
   const date = input({ type: 'date', value: today(), max: today(), required: true });
   const base = select([['', '—'], ...baseOptions()], '');
-  const note = input({ placeholder: type === 'in' ? t('المورّد أو رقم الوصل') : type === 'out' ? t('إلى أين؟ من استلم؟') : t('من قام بالجرد') });
-  const title = { in: t('دخول للمخزن'), out: t('خروج من المخزن'), count: t('جرد (العدد الموجود فعلاً)') }[type];
+  const note = input({ placeholder: { in: t('المورّد أو رقم الوصل'), out: t('إلى أين؟ من استلم؟'), count: t('من قام بالجرد'), wash: t('المغسلة أو رقم الوصل'), back: t('من استلم؟') }[type] });
+  const title = { in: t('دخول للمخزن'), out: t('خروج من المخزن'), count: t('جرد (العدد الموجود فعلاً)'), wash: t('إرسال إلى المغسلة'), back: t('استلام من المغسلة') }[type];
   openDialog(title, h('div', { class: 'fields' }, field(t('الصنف'), item, 'wide'), field(t('العدد'), qty), field(t('التاريخ'), date),
     type === 'out' && baseField(base, 'wide'), field(t('ملاحظة'), note, 'wide')), () => {
     const n = Math.floor(Number(qty.value));
     const move = { id: uid(), item: item.value, type, qty: n, date: date.value, ts: Date.now(), base: type === 'out' ? base.value : '', note: clean(note.value), req: '' };
-    if (!allowedChange(db.moves, [...db.moves, move])) { toast(t('العدد أكبر من الموجود في المخزن')); return false; }
+    if (!allowedChange(db.moves, [...db.moves, move])) { toast(type === 'back' ? t('العدد أكبر مما هو في المغسلة') : t('العدد أكبر من الموجود في المخزن')); return false; }
     db.moves.push(move);
     save();
     toast(t('سُجّلت العملية'));
@@ -533,7 +533,7 @@ function addMove(type, itemId) {
 }
 
 function renderStore() {
-  const { balance, after } = stock(db.moves);
+  const { balance, after, laundry } = stock(db.moves);
   const totals = movementTotals(db.moves, ui.from, ui.to);
   const moves = sortMoves(db.moves).reverse().filter((m) => (!ui.moveItem || m.item === ui.moveItem)
     && (!ui.from || m.date >= ui.from) && (!ui.to || m.date <= ui.to));
@@ -548,21 +548,14 @@ function renderStore() {
       save();
       render();
     }, 'danger small')];
-  return [
-    h('p', { class: 'hint' }, t('مخزن مشترك بين كل القواعد.')),
-    Object.values(balance).some((n) => n < 0) && h('p', { class: 'alert' }, t('رصيد سالب: غالباً أخرج جهازان من نفس الصنف. قم بعملية «جرد» لتصحيحه.')),
-    h('div', { class: 'row tools' }, btn(t('+ دخول'), () => addMove('in'), 'primary'), btn(t('− خروج'), () => addMove('out')), btn(t('جرد'), () => addMove('count'))),
-    h('div', { class: 'stock' }, db.items.map((i) => {
-      const n = balance[i.id] ?? 0;
-      return h('div', { class: `sum${i.min > 0 && n <= i.min ? ' warn' : ''}` }, h('span', null, t(i.name)), h('b', null, String(n)),
-        i.min > 0 && n <= i.min && h('small', null, t`الحد الأدنى ${i.min}`));
-    })),
-    nameList('items', t('أصناف المخزن (والحد الأدنى للتنبيه)'), db.items, {
-      show: (v) => t(v),
-      add: { min: 0 },
-      used: (i) => db.moves.some((m) => m.item === i.id) || db.requests.some((q) => q.lines.some((l) => l.item === i.id)),
-      extra: (i) => input({ type: 'number', class: 'min', min: 0, value: i.min, 'aria-label': t`الحد الأدنى: ${t(i.name)}`, onchange: (e) => { i.min = Math.max(0, Math.floor(Number(e.target.value)) || 0); e.target.value = i.min; save(); render(); } }),
-    }),
+  const pending = inBase(db.requests).filter((q) => q.status === 'pending').length;
+  const sections = [['stock', t('المخزون'), lowItems().length], ['requests', t('الطلبات'), pending], ['moves', t('الحركة'), 0]];
+  const head = h('div', { class: 'segmented', role: 'group' }, sections.map(([k, label, n]) => h('button', {
+    type: 'button', 'data-section': k, 'aria-pressed': String(ui.storeTab === k), onclick: () => { ui.storeTab = k; render(); },
+  }, label, n > 0 && h('span', { class: 'badge' }, String(n)))));
+  if (ui.storeTab === 'requests') return [head, ...requestsView()];
+  const alerts = Object.values(balance).some((n) => n < 0) && h('p', { class: 'alert' }, t('رصيد سالب: غالباً أخرج جهازان من نفس الصنف. قم بعملية «جرد» لتصحيحه.'));
+  if (ui.storeTab === 'moves') return [head, alerts,
     panel(t('حركة المخزن'),
       h('div', { class: 'fields three' },
         field(t('من تاريخ'), input({ type: 'date', value: ui.from, onchange: bind('from') })),
@@ -576,6 +569,55 @@ function renderStore() {
       btn(t('تصدير السجل'), () => exportCsv('store', [[t('التاريخ'), t('الصنف'), t('العملية'), t('العدد'), t('الرصيد'), t('القاعدة'), t('ملاحظة')],
         ...moves.map((m) => [m.date, itemName(m.item), t(MOVE_TYPES[m.type]), m.qty, after[m.id], m.base ? baseName(m.base) : '', m.note])]), 'ghost block')),
   ];
+  return [head, alerts,
+    h('p', { class: 'hint' }, t('مخزن مشترك بين كل القواعد.')),
+    h('div', { class: 'row tools' }, btn(t('+ دخول'), () => addMove('in'), 'primary'), btn(t('− خروج'), () => addMove('out')), btn(t('جرد'), () => addMove('count'))),
+    h('div', { class: 'row tools' }, btn(t('🧺 إلى المغسلة'), () => addMove('wash')), btn(t('🧺 من المغسلة'), () => addMove('back'))),
+    h('div', { class: 'stock' }, db.items.map((i) => {
+      const n = balance[i.id] ?? 0;
+      return h('div', { class: `sum${i.min > 0 && n <= i.min ? ' warn' : ''}` }, h('span', null, t(i.name)), h('b', null, String(n)),
+        laundry[i.id] > 0 && h('small', null, t`في المغسلة: ${laundry[i.id]}`),
+        i.min > 0 && n <= i.min && h('small', null, t`الحد الأدنى ${i.min}`));
+    })),
+    nameList('items', t('أصناف المخزن (والحد الأدنى للتنبيه)'), db.items, {
+      show: (v) => t(v),
+      add: { min: 0 },
+      used: (i) => db.moves.some((m) => m.item === i.id) || db.requests.some((q) => q.lines.some((l) => l.item === i.id)),
+      extra: (i) => input({ type: 'number', class: 'min', min: 0, value: i.min, 'aria-label': t`الحد الأدنى: ${t(i.name)}`, onchange: (e) => { i.min = Math.max(0, Math.floor(Number(e.target.value)) || 0); e.target.value = i.min; save(); render(); } }),
+    }),
+  ];
+}
+
+// ---------- تقرير اليوم ----------
+// بلا أسماء المقيمين: التقرير يخرج من التطبيق
+function reportText() {
+  const lines = [t`تقرير الإقامة — ${today()}`];
+  for (const base of sortedBases()) {
+    const c = countRooms(db.rooms.filter((r) => r.base === base.id));
+    lines.push('', `▪️ ${base.name}`, t`الغرف: ${c.total} · مشغولة: ${c.occupied} · فارغة: ${c.empty}`,
+      Object.entries(STATUSES).filter(([k]) => k !== 'occupied').map(([k, name]) => `${t(name)}: ${c[k]}`).join(' · '));
+    const faults = db.issues.filter((f) => f.base === base.id && f.status !== 'done');
+    if (faults.length) lines.push(t`أعطال لم تُصلَح (${faults.length}):`, ...faults.map((f) => `- ${f.urgent ? '⚠️ ' : ''}${f.label}: ${t(f.kind)} — ${f.text} (${t(ISSUE_STATUS[f.status])})`));
+    const requests = db.requests.filter((q) => q.base === base.id && q.status === 'pending');
+    if (requests.length) lines.push(t`طلبات منتظرة (${requests.length}):`, ...requests.map((q) => `- ${q.label}: ${linesText(q)}`));
+  }
+  const { balance, laundry } = stock(db.moves);
+  const low = lowItems();
+  if (low.length) lines.push('', t`أصناف قاربت على النفاد: ${low.map((i) => `${t(i.name)} (${balance[i.id] ?? 0})`).join(t('، '))}`);
+  const washing = db.items.filter((i) => laundry[i.id] > 0);
+  if (washing.length) lines.push(t`في المغسلة: ${washing.map((i) => `${t(i.name)} ×${laundry[i.id]}`).join(t('، '))}`);
+  return lines.join('\n');
+}
+
+function dailyReport() {
+  const area = h('textarea', { rows: 14, readonly: true, dir: 'auto', 'aria-label': t('📋 تقرير اليوم') });
+  area.value = reportText();
+  openDialog(t('📋 تقرير اليوم'), [area, h('div', { class: 'row tools' },
+    btn(t('نسخ'), async () => {
+      try { await navigator.clipboard.writeText(area.value); toast(t('تم النسخ')); }
+      catch { area.select(); toast(t('حُدِّد النص، انسخه يدوياً')); }
+    }, 'primary'),
+    h('a', { class: 'btn ghost', href: `https://wa.me/?text=${encodeURIComponent(area.value)}`, target: '_blank', rel: 'noopener' }, t('إرسال عبر واتساب')))]);
 }
 
 // ---------- الإعدادات ----------
@@ -727,6 +769,11 @@ function moveIssue(issue, status) {
   render();
 }
 
+const age = (date) => {
+  const days = Math.round((Date.parse(today()) - Date.parse(date)) / 86400000);
+  return days > 0 ? t`منذ ${days} يوم` : t('اليوم');
+};
+
 function renderIssues() {
   const all = inBase(db.issues);
   const list = all.filter((f) => f.status === ui.issueStatus)
@@ -737,7 +784,7 @@ function renderIssues() {
     h('div', { class: 'row tools' }, btn(t('🛠 بلاغ جديد'), () => editIssue(), 'primary'),
       btn(t('تصدير'), () => exportCsv('faults', [[t('التاريخ'), t('الغرفة'), t('النوع'), t('الوصف'), t('المبلّغ'), t('عاجل'), t('الحالة'), t('تاريخ الإصلاح')], ...all.map((f) => [f.date, f.label, t(f.kind), f.text, f.by, f.urgent ? t('نعم') : '', t(ISSUE_STATUS[f.status]), f.doneDate])]))),
     ...list.map((f) => h('div', { class: `panel card${f.urgent && f.status !== 'done' ? ' urgent' : ''}` },
-      h('div', null, h('strong', null, `${f.urgent ? '⚠️ ' : ''}${f.label} — ${t(f.kind)}`), h('small', null, [f.date, f.by && t`المبلّغ: ${f.by}`, f.doneDate && t`أُصلح ${f.doneDate}`].filter(Boolean).join(' · '))),
+      h('div', null, h('strong', null, `${f.urgent ? '⚠️ ' : ''}${f.label} — ${t(f.kind)}`), h('small', null, [f.date, f.status !== 'done' && age(f.date), f.by && t`المبلّغ: ${f.by}`, f.doneDate && t`أُصلح ${f.doneDate}`].filter(Boolean).join(' · '))),
       h('p', null, f.text),
       h('div', { class: 'row' },
         f.status === 'open' && btn(t('بدأ الإصلاح'), () => moveIssue(f, 'progress')),
@@ -790,7 +837,7 @@ function applyLang() {
   for (const el of document.querySelectorAll('[data-label]')) { el.setAttribute('aria-label', t(el.dataset.label)); el.title = t(el.dataset.label); }
 }
 
-const VIEWS = { home: renderHome, rooms: renderRooms, issues: renderIssues, requests: renderRequests, store: renderStore, settings: renderSettings };
+const VIEWS = { home: renderHome, rooms: renderRooms, issues: renderIssues, store: renderStore, settings: renderSettings };
 const SYNC_LABEL = { local: 'على هذا الجهاز', signedout: 'غير مسجّل', connecting: 'جارٍ الاتصال…', online: 'متزامن', syncing: 'جارٍ الرفع…', offline: 'دون إنترنت', error: 'خطأ في المزامنة' };
 function setSyncState(state) {
   syncState = state;
@@ -813,8 +860,7 @@ function render() {
   for (const b of document.querySelectorAll('.tabs button')) b.toggleAttribute('aria-current', b.dataset.tab === ui.tab);
   badge('pendingCount', db.requests.filter((q) => q.status === 'pending').length);
   badge('issueCount', db.issues.filter((f) => f.status !== 'done').length);
-  badge('lowCount', lowItems().length);
-  $('printTitle').textContent = `${document.querySelector(`[data-tab=${ui.tab}] [data-i]`).textContent} — ${ui.tab === 'store' ? t('المخزن المشترك') : baseName(ui.base)} — ${today()}`;
+  $('printTitle').textContent = `${document.querySelector(`[data-tab=${ui.tab}] [data-i]`).textContent} — ${ui.tab === 'store' && ui.storeTab !== 'requests' ? t('المخزن المشترك') : baseName(ui.base)} — ${today()}`;
   $('view').replaceChildren(...VIEWS[ui.tab]().flat().filter(Boolean));
 }
 

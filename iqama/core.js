@@ -7,7 +7,7 @@ export const STATUSES = {
   unusable: 'غير صالحة',
 };
 export const EMPTY_STATUSES = ['ready', 'needs', 'repair', 'unusable'];
-export const MOVE_TYPES = { in: 'دخول', out: 'خروج', count: 'جرد' };
+export const MOVE_TYPES = { in: 'دخول', out: 'خروج', count: 'جرد', wash: 'إلى المغسلة', back: 'من المغسلة' };
 export const FAULT_KINDS = ['كهرباء', 'سباكة وماء', 'مكيف / تدفئة', 'باب / قفل / نافذة', 'أثاث', 'نظافة / حشرات', 'أخرى'];
 export const ISSUE_STATUS = { open: 'جديد', progress: 'قيد الإصلاح', done: 'تم الإصلاح' };
 export const COLLECTIONS = ['bases', 'companies', 'rooms', 'requests', 'issues', 'items', 'moves'];
@@ -64,19 +64,25 @@ export function countRooms(rooms) {
 // ---------- المخزن ----------
 export const sortMoves = (moves) => [...moves].sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts);
 
-// الرصيد الحالي لكل صنف، و negatives = عدد المرات التي نزل فيها الرصيد تحت الصفر
+// الرصيد الحالي لكل صنف وما هو منه في المغسلة، و negatives = عدد المرات التي نزل فيها الرصيد تحت الصفر
 // (قد يحدث إذا أخرج جهازان من نفس الصنف دون إنترنت؛ ويُصحَّح بجرد)
 export function stock(moves) {
   const balance = {};
   const after = {}; // الرصيد بعد كل حركة
+  const laundry = {};
   let negatives = 0;
   for (const m of sortMoves(moves)) {
     const now = balance[m.item] ?? 0;
-    balance[m.item] = m.type === 'count' ? m.qty : m.type === 'in' ? now + m.qty : now - m.qty;
+    const adds = m.type === 'in' || m.type === 'back';
+    balance[m.item] = m.type === 'count' ? m.qty : adds ? now + m.qty : now - m.qty;
     after[m.id] = balance[m.item];
     if (balance[m.item] < 0) negatives++;
+    if (m.type === 'wash' || m.type === 'back') {
+      laundry[m.item] = (laundry[m.item] ?? 0) + (m.type === 'wash' ? m.qty : -m.qty);
+      if (laundry[m.item] < 0) negatives++; // لا يرجع من المغسلة أكثر مما ذهب إليها
+    }
   }
-  return { balance, after, negatives };
+  return { balance, after, laundry, negatives };
 }
 
 // التغيير مقبول إذا لم يُنشئ رصيداً سالباً جديداً
@@ -125,7 +131,8 @@ export function mergeRemote(list, remote) {
 export function movementTotals(moves, from, to) {
   const out = {};
   for (const m of moves) {
-    if (m.type === 'count' || (from && m.date < from) || (to && m.date > to)) continue;
+    // المغسلة تدوير داخلي، فلا تُحسب دخولاً جديداً ولا خروجاً
+    if ((m.type !== 'in' && m.type !== 'out') || (from && m.date < from) || (to && m.date > to)) continue;
     out[m.item] ??= { in: 0, out: 0 };
     out[m.item][m.type] += m.qty;
   }

@@ -39,6 +39,15 @@ test('رصيد المخزن: جرد ثم دخول وخروج حسب التاري
   assert.deepEqual(movementTotals(moves, '2027-01-02', '2027-01-02').pillow, { in: 5, out: 0 });
 });
 
+test('المغسلة: تنقص المخزون ثم تعيده، ولا يرجع أكثر مما ذهب', () => {
+  const moves = [move('a', 'count', 10, '2027-01-01'), move('b', 'wash', 6, '2027-01-02'), move('c', 'back', 4, '2027-01-03')];
+  assert.equal(stock(moves).balance.pillow, 8);
+  assert.equal(stock(moves).laundry.pillow, 2);
+  assert.ok(!allowedChange(moves, [...moves, move('d', 'back', 3, '2027-01-04')]));
+  assert.ok(!allowedChange(moves, [...moves, move('e', 'wash', 9, '2027-01-04')]));
+  assert.deepEqual(movementTotals(moves), {});
+});
+
 test('اللصق من إكسل', () => {
   const { bases } = emptyState();
   const ok = parseRooms('القاعدة\tالبلوك\tرقم الغرفة\nbase 1\tBlock E\tb820\tشركة\t\tأحمد\nBase 2;Block A;101', bases);
