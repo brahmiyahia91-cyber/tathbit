@@ -10,7 +10,7 @@ export const EMPTY_STATUSES = ['ready', 'needs', 'repair', 'unusable'];
 export const MOVE_TYPES = { in: 'دخول', out: 'خروج', count: 'جرد', wash: 'إلى المغسلة', back: 'من المغسلة' };
 export const FAULT_KINDS = ['كهرباء', 'سباكة وماء', 'مكيف / تدفئة', 'باب / قفل / نافذة', 'أثاث', 'نظافة / حشرات', 'أخرى'];
 export const ISSUE_STATUS = { open: 'جديد', progress: 'قيد الإصلاح', done: 'تم الإصلاح' };
-export const COLLECTIONS = ['bases', 'companies', 'rooms', 'requests', 'issues', 'items', 'moves'];
+export const COLLECTIONS = ['bases', 'companies', 'rooms', 'requests', 'issues', 'items', 'moves', 'washes'];
 
 export const DEFAULT_ITEMS = [
   ['pillow', 'وسادة'], ['mattress', 'مطرح'], ['sheet', 'غطاء مطرح'], ['duvet', 'كوات'],
@@ -26,7 +26,14 @@ export const emptyState = () => ({
   issues: [],
   items: DEFAULT_ITEMS.map(([id, name]) => ({ id, name, min: 0 })),
   moves: [],
+  washes: [],
 });
+
+// بيانات محفوظة قبل إضافة المغسلة
+export function upgrade(s) {
+  if (s && typeof s === 'object' && s.washes === undefined) s.washes = [];
+  return s;
+}
 
 // الأرقام المشرقية إلى لاتينية، وحذف الفراغات الزائدة
 export const clean = (s) => String(s ?? '')
@@ -90,12 +97,11 @@ export function countRooms(rooms) {
 // ---------- المخزن ----------
 export const sortMoves = (moves) => [...moves].sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts);
 
-// الرصيد الحالي لكل صنف وما هو منه في المغسلة، و negatives = عدد المرات التي نزل فيها الرصيد تحت الصفر
+// الرصيد الحالي لكل صنف، و negatives = عدد المرات التي نزل فيها الرصيد تحت الصفر
 // (قد يحدث إذا أخرج جهازان من نفس الصنف دون إنترنت؛ ويُصحَّح بجرد)
 export function stock(moves) {
   const balance = {};
   const after = {}; // الرصيد بعد كل حركة
-  const laundry = {};
   let negatives = 0;
   for (const m of sortMoves(moves)) {
     const now = balance[m.item] ?? 0;
@@ -103,16 +109,39 @@ export function stock(moves) {
     balance[m.item] = m.type === 'count' ? m.qty : adds ? now + m.qty : now - m.qty;
     after[m.id] = balance[m.item];
     if (balance[m.item] < 0) negatives++;
-    if (m.type === 'wash' || m.type === 'back') {
-      laundry[m.item] = (laundry[m.item] ?? 0) + (m.type === 'wash' ? m.qty : -m.qty);
-      if (laundry[m.item] < 0) negatives++; // لا يرجع من المغسلة أكثر مما ذهب إليها
-    }
   }
-  return { balance, after, laundry, negatives };
+  return { balance, after, negatives };
 }
 
 // التغيير مقبول إذا لم يُنشئ رصيداً سالباً جديداً
 export const allowedChange = (before, after) => stock(after).negatives <= stock(before).negatives;
+
+// ---------- المغسلة ----------
+// كل دفعة مُرسلة (send) لها استلامات (receive) مستقلة، فلا يمسح جهازٌ استلامَ جهازٍ آخر
+export function batchStatus(send, washes) {
+  const lines = send.lines.map((l) => ({ item: l.item, sent: l.qty, back: 0, bad: 0 }));
+  for (const r of washes) {
+    if (r.kind !== 'receive' || r.batch !== send.id) continue;
+    for (const got of r.lines) {
+      const line = lines.find((l) => l.item === got.item);
+      if (line) { line.back += got.back; line.bad += got.bad; }
+    }
+  }
+  for (const l of lines) l.left = Math.max(0, l.sent - l.back - l.bad);
+  return { lines, open: lines.some((l) => l.left > 0) };
+}
+
+// ما هو في المغسلة الآن، حسب المصدر
+export function inLaundry(washes) {
+  const out = { store: {}, rooms: {} };
+  for (const send of washes) {
+    if (send.kind !== 'send') continue;
+    for (const l of batchStatus(send, washes).lines) {
+      if (l.left) out[send.source][l.item] = (out[send.source][l.item] ?? 0) + l.left;
+    }
+  }
+  return out;
+}
 
 // ---------- المزامنة ----------
 // نص ثابت للمقارنة مهما كان ترتيب المفاتيح
@@ -210,5 +239,8 @@ export function isValidState(s) {
     && list(s.issues, (f) => str(f.id, f.base, f.room, f.label, f.kind, f.text, f.by, f.date, f.doneDate) && Object.hasOwn(ISSUE_STATUS, f.status))
     && list(s.items, (i) => str(i.id, i.name) && qty(i.min))
     && list(s.requests, (q) => str(q.id, q.base, q.room, q.label, q.date, q.other) && list(q.lines, (l) => str(l.item) && qty(l.qty)))
-    && list(s.moves, (m) => str(m.id, m.item, m.date) && Object.hasOwn(MOVE_TYPES, m.type) && qty(m.qty));
+    && list(s.moves, (m) => str(m.id, m.item, m.date) && Object.hasOwn(MOVE_TYPES, m.type) && qty(m.qty))
+    && list(s.washes, (w) => str(w.date) && Array.isArray(w.lines) && (
+      (w.kind === 'send' && ['store', 'rooms'].includes(w.source) && str(w.base, w.rooms, w.note) && w.lines.every((l) => str(l?.item) && qty(l.qty)))
+      || (w.kind === 'receive' && ['store', 'rooms'].includes(w.to) && str(w.batch) && w.lines.every((l) => str(l?.item) && qty(l.back) && qty(l.bad)))));
 }

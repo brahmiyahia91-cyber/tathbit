@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { t, setLang, FR } from '../iqama/i18n.js';
-import { rotation, changeover, STATUSES, MOVE_TYPES, ISSUE_STATUS, FAULT_KINDS, DEFAULT_ITEMS, snapshot, diff, mergeRemote, allowedChange, emptyState, clean, findRoom, roomRange, countRooms, stock, movementTotals, parseRooms, toCsv, isValidState } from '../iqama/core.js';
+import { batchStatus, inLaundry, upgrade, rotation, changeover, STATUSES, MOVE_TYPES, ISSUE_STATUS, FAULT_KINDS, DEFAULT_ITEMS, snapshot, diff, mergeRemote, allowedChange, emptyState, clean, findRoom, roomRange, countRooms, stock, movementTotals, parseRooms, toCsv, isValidState } from '../iqama/core.js';
 
 const move = (id, type, qty, date, ts = 0, item = 'pillow') => ({ id, item, type, qty, date, ts });
 
@@ -39,13 +39,20 @@ test('رصيد المخزن: جرد ثم دخول وخروج حسب التاري
   assert.deepEqual(movementTotals(moves, '2027-01-02', '2027-01-02').pillow, { in: 5, out: 0 });
 });
 
-test('المغسلة: تنقص المخزون ثم تعيده، ولا يرجع أكثر مما ذهب', () => {
-  const moves = [move('a', 'count', 10, '2027-01-01'), move('b', 'wash', 6, '2027-01-02'), move('c', 'back', 4, '2027-01-03')];
-  assert.equal(stock(moves).balance.pillow, 8);
-  assert.equal(stock(moves).laundry.pillow, 2);
-  assert.ok(!allowedChange(moves, [...moves, move('d', 'back', 3, '2027-01-04')]));
-  assert.ok(!allowedChange(moves, [...moves, move('e', 'wash', 9, '2027-01-04')]));
+test('المغسلة: دفعات من المخزن ومن الغرف، مع التالف والاستلام الجزئي', () => {
+  const send = (id, source, qty) => ({ id, kind: 'send', source, base: '', rooms: '', note: '', date: '2027-01-01', lines: [{ item: 'pillow', qty }] });
+  const washes = [send('s', 'store', 10), send('r', 'rooms', 4),
+    { id: 'g', kind: 'receive', batch: 's', to: 'store', date: '2027-01-02', lines: [{ item: 'pillow', back: 6, bad: 1 }] }];
+  assert.deepEqual(batchStatus(washes[0], washes).lines[0], { item: 'pillow', sent: 10, back: 6, bad: 1, left: 3 });
+  assert.deepEqual(inLaundry(washes), { store: { pillow: 3 }, rooms: { pillow: 4 } });
+  assert.ok(isValidState({ ...emptyState(), washes }));
+  assert.ok(!isValidState({ ...emptyState(), washes: [{ id: 'x', kind: 'send', lines: [] }] }));
+  // المخزن: الإرسال ينقص والرجوع يزيد
+  const moves = [move('a', 'count', 20, '2027-01-01'), move('b', 'wash', 10, '2027-01-01', 1), move('c', 'back', 6, '2027-01-02')];
+  assert.equal(stock(moves).balance.pillow, 16);
   assert.deepEqual(movementTotals(moves), {});
+  const old = emptyState(); delete old.washes;
+  assert.deepEqual(upgrade(old).washes, []);
 });
 
 test('اللصق من إكسل', () => {

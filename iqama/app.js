@@ -1,6 +1,6 @@
 import {
   STATUSES, EMPTY_STATUSES, MOVE_TYPES, FAULT_KINDS, ISSUE_STATUS, emptyState, clean, sameText, findRoom, compareText, roomRange,
-  countRooms, sortMoves, ROTATION_DAYS, rotation, changeover, residents, stock, allowedChange, movementTotals, parseRooms, toCsv, isValidState,
+  countRooms, sortMoves, ROTATION_DAYS, rotation, changeover, residents, stock, allowedChange, movementTotals, parseRooms, toCsv, isValidState, upgrade, batchStatus, inLaundry,
 } from './core.js';
 import { t, setLang, LANGS, FR } from './i18n.js';
 import { startSync } from './sync.js';
@@ -14,7 +14,7 @@ function load(key) {
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
 }
 const raw = localStorage.getItem(KEY);
-const saved = load(KEY);
+const saved = upgrade(load(KEY));
 let db = isValidState(saved) ? saved : emptyState();
 // بيانات تالفة لا تُمحى: تُحفظ نسخة منها قبل البدء من جديد
 if (raw && !isValidState(saved)) localStorage.setItem(`${KEY}.broken`, raw);
@@ -546,13 +546,13 @@ function addMove(type, itemId) {
   const qty = input({ type: 'number', min: type === 'count' ? 0 : 1, max: 100000, required: true, inputmode: 'numeric' });
   const date = input({ type: 'date', value: today(), max: today(), required: true });
   const base = select([['', '—'], ...baseOptions()], '');
-  const note = input({ placeholder: { in: t('المورّد أو رقم الوصل'), out: t('إلى أين؟ من استلم؟'), count: t('من قام بالجرد'), wash: t('المغسلة أو رقم الوصل'), back: t('من استلم؟') }[type] });
-  const title = { in: t('دخول للمخزن'), out: t('خروج من المخزن'), count: t('جرد (العدد الموجود فعلاً)'), wash: t('إرسال إلى المغسلة'), back: t('استلام من المغسلة') }[type];
+  const note = input({ placeholder: { in: t('المورّد أو رقم الوصل'), out: t('إلى أين؟ من استلم؟'), count: t('من قام بالجرد') }[type] });
+  const title = { in: t('دخول للمخزن'), out: t('خروج من المخزن'), count: t('جرد (العدد الموجود فعلاً)') }[type];
   openDialog(title, h('div', { class: 'fields' }, field(t('الصنف'), item, 'wide'), field(t('العدد'), qty), field(t('التاريخ'), date),
     type === 'out' && baseField(base, 'wide'), field(t('ملاحظة'), note, 'wide')), () => {
     const n = Math.floor(Number(qty.value));
     const move = { id: uid(), item: item.value, type, qty: n, date: date.value, ts: Date.now(), base: type === 'out' ? base.value : '', note: clean(note.value), req: '' };
-    if (!allowedChange(db.moves, [...db.moves, move])) { toast(type === 'back' ? t('العدد أكبر مما هو في المغسلة') : t('العدد أكبر من الموجود في المخزن')); return false; }
+    if (!allowedChange(db.moves, [...db.moves, move])) { toast(t('العدد أكبر من الموجود في المخزن')); return false; }
     db.moves.push(move);
     save();
     toast(t('سُجّلت العملية'));
@@ -560,14 +560,15 @@ function addMove(type, itemId) {
 }
 
 function renderStore() {
-  const { balance, after, laundry } = stock(db.moves);
+  const { balance, after } = stock(db.moves);
+  const washing = inLaundry(db.washes);
   const totals = movementTotals(db.moves, ui.from, ui.to);
   const moves = sortMoves(db.moves).reverse().filter((m) => (!ui.moveItem || m.item === ui.moveItem)
     && (!ui.from || m.date >= ui.from) && (!ui.to || m.date <= ui.to));
   const bind = (key) => (e) => { ui[key] = e.target.value; render(); };
   const row = (m) => [m.date, itemName(m.item), h('span', { class: `tag t-${m.type}` }, t(MOVE_TYPES[m.type])), m.qty, after[m.id],
     [m.base && baseName(m.base), m.note].filter(Boolean).join(' · '),
-    btn(t('حذف'), () => {
+    !m.wash && btn(t('حذف'), () => {
       if (!confirm(t`حذف حركة «${t(MOVE_TYPES[m.type])} ${itemName(m.item)} ${m.qty}»؟`)) return;
       const rest = db.moves.filter((x) => x.id !== m.id);
       if (!allowedChange(db.moves, rest)) return toast(t('لا يمكن الحذف: الرصيد سيصبح سالباً'));
@@ -576,11 +577,12 @@ function renderStore() {
       render();
     }, 'danger small')];
   const pending = inBase(db.requests).filter((q) => q.status === 'pending').length;
-  const sections = [['stock', t('المخزون'), lowItems().length], ['requests', t('الطلبات'), pending], ['moves', t('الحركة'), 0]];
+  const sections = [['stock', t('المخزون'), lowItems().length], ['requests', t('الطلبات'), pending], ['laundry', t('المغسلة'), openBatches().length], ['moves', t('الحركة'), 0]];
   const head = h('div', { class: 'segmented', role: 'group' }, sections.map(([k, label, n]) => h('button', {
     type: 'button', 'data-section': k, 'aria-pressed': String(ui.storeTab === k), onclick: () => { ui.storeTab = k; render(); },
   }, label, n > 0 && h('span', { class: 'badge' }, String(n)))));
   if (ui.storeTab === 'requests') return [head, ...requestsView()];
+  if (ui.storeTab === 'laundry') return [head, ...laundryView()];
   const alerts = Object.values(balance).some((n) => n < 0) && h('p', { class: 'alert' }, t('رصيد سالب: غالباً أخرج جهازان من نفس الصنف. قم بعملية «جرد» لتصحيحه.'));
   if (ui.storeTab === 'moves') return [head, alerts,
     panel(t('حركة المخزن'),
@@ -599,17 +601,16 @@ function renderStore() {
   return [head, alerts,
     h('p', { class: 'hint' }, t('مخزن مشترك بين كل القواعد.')),
     h('div', { class: 'row tools' }, btn(t('+ دخول'), () => addMove('in'), 'primary'), btn(t('− خروج'), () => addMove('out')), btn(t('جرد'), () => addMove('count'))),
-    h('div', { class: 'row tools' }, btn(t('🧺 إلى المغسلة'), () => addMove('wash')), btn(t('🧺 من المغسلة'), () => addMove('back'))),
     h('div', { class: 'stock' }, db.items.map((i) => {
       const n = balance[i.id] ?? 0;
       return h('div', { class: `sum${i.min > 0 && n <= i.min ? ' warn' : ''}` }, h('span', null, t(i.name)), h('b', null, String(n)),
-        laundry[i.id] > 0 && h('small', null, t`في المغسلة: ${laundry[i.id]}`),
+        washing.store[i.id] > 0 && h('small', null, t`في المغسلة: ${washing.store[i.id]}`),
         i.min > 0 && n <= i.min && h('small', null, t`الحد الأدنى ${i.min}`));
     })),
     nameList('items', t('أصناف المخزن (والحد الأدنى للتنبيه)'), db.items, {
       show: (v) => t(v),
       add: { min: 0 },
-      used: (i) => db.moves.some((m) => m.item === i.id) || db.requests.some((q) => q.lines.some((l) => l.item === i.id)),
+      used: (i) => db.moves.some((m) => m.item === i.id) || db.washes.some((w) => w.lines.some((l) => l.item === i.id)) || db.requests.some((q) => q.lines.some((l) => l.item === i.id)),
       extra: (i) => input({ type: 'number', class: 'min', min: 0, value: i.min, 'aria-label': t`الحد الأدنى: ${t(i.name)}`, onchange: (e) => { i.min = Math.max(0, Math.floor(Number(e.target.value)) || 0); e.target.value = i.min; save(); render(); } }),
     }),
   ];
@@ -648,6 +649,122 @@ async function copyText(text) {
   catch { toast(t('تعذّر النسخ على هذا الجهاز')); }
 }
 
+// ---------- المغسلة ----------
+const openBatches = () => db.washes.filter((w) => w.kind === 'send' && batchStatus(w, db.washes).open);
+const sourceName = (source) => (source === 'store' ? t('من المخزن') : t('من الغرف'));
+
+function sendWash(source) {
+  const qtys = db.items.map((i) => [i.id, input({ type: 'number', min: 0, max: 100000, inputmode: 'numeric', placeholder: '0' })]);
+  const date = input({ type: 'date', value: today(), max: today(), required: true });
+  const note = input({ placeholder: t('المغسلة أو رقم الوصل') });
+  const base = select(baseOptions(), ui.base);
+  const rooms = input({ placeholder: t('مثلاً: b809, b810') });
+  const picks = h('div', { class: 'picks' });
+  // اختيار الغرف الفارغة باللمس بدل كتابتها
+  const drawPicks = () => picks.replaceChildren(...sortRooms(db.rooms.filter((r) => r.base === base.value && r.status !== 'occupied'))
+    .map((r) => h('label', null, h('input', { type: 'checkbox', value: r.id }), r.num)));
+  base.addEventListener('change', drawPicks);
+  drawPicks();
+  const balance = stock(db.moves).balance;
+  openDialog(source === 'store' ? t('إرسال أفرشة من المخزن') : t('إرسال أفرشة من الغرف'), [
+    source === 'rooms' && h('div', { class: 'fields' }, baseField(base, 'wide'), field(t('أرقام الغرف (اختياري)'), rooms, 'wide')),
+    source === 'rooms' && h('details', null, h('summary', null, t('اختر من الغرف الفارغة')), picks),
+    h('p', { class: 'hint' }, source === 'store' ? t('تُنقص من رصيد المخزن، وتعود إليه عند استلامها.') : t('لا تغيّر رصيد المخزن، إلا إذا وضعتها فيه عند استلامها.')),
+    h('div', { class: 'fields' }, qtys.map(([id, el]) => field(source === 'store' ? `${itemName(id)} (${balance[id] ?? 0})` : itemName(id), el)),
+      field(t('التاريخ'), date, 'wide'), field(t('ملاحظة'), note, 'wide')),
+  ], () => {
+    const lines = qtys.map(([item, el]) => ({ item, qty: Math.floor(Number(el.value)) })).filter((l) => l.qty > 0);
+    if (!lines.length) { toast(t('أدخل كمية واحدة على الأقل')); return false; }
+    const id = uid();
+    const picked = source === 'rooms' ? [...picks.querySelectorAll('input:checked')].map((el) => roomById(el.value)) : [];
+    const moves = source === 'store' ? lines.map((l, i) => ({ id: uid(), item: l.item, type: 'wash', qty: l.qty, date: date.value, ts: Date.now() + i, base: '', note: clean(note.value), req: '', wash: id })) : [];
+    if (!allowedChange(db.moves, [...db.moves, ...moves])) { toast(t('العدد أكبر من الموجود في المخزن')); return false; }
+    const names = [...picked.map((r) => r.num), source === 'rooms' ? clean(rooms.value) : ''].filter(Boolean).join(', ');
+    db.washes.push({ id, kind: 'send', source, base: source === 'rooms' ? base.value : '', rooms: names, note: clean(note.value), date: date.value, lines });
+    db.moves.push(...moves);
+    for (const room of picked) logRoom(room, t('أُرسلت أفرشتها إلى المغسلة'));
+    save();
+    toast(t('سُجّلت العملية'));
+  }, t('إرسال'));
+}
+
+function receiveWash(send) {
+  const status = batchStatus(send, db.washes);
+  const rows = status.lines.filter((l) => l.left > 0).map((l) => ({
+    ...l,
+    backIn: input({ type: 'number', min: 0, max: l.left, value: l.left, inputmode: 'numeric', 'aria-label': `${itemName(l.item)}: ${t('رجع')}` }),
+    badIn: input({ type: 'number', min: 0, max: l.left, value: 0, inputmode: 'numeric', 'aria-label': `${itemName(l.item)}: ${t('تالف أو مفقود')}` }),
+  }));
+  const date = input({ type: 'date', value: today(), min: send.date, required: true });
+  const to = select([['store', t('إلى المخزن')], ['rooms', t('إلى الغرف مباشرة')]], send.source);
+  openDialog(t('استلام من المغسلة'), [
+    table([t('الصنف'), t('الباقي'), t('رجع'), t('تالف أو مفقود')], rows.map((r) => [itemName(r.item), r.left, r.backIn, r.badIn])),
+    h('p', { class: 'hint' }, t('ما لم يرجع ولم يتلف يبقى في المغسلة لاستلامه لاحقاً.')),
+    h('div', { class: 'fields' }, send.source === 'rooms' && field(t('أين وُضعت؟'), to, 'wide'), field(t('تاريخ الاستلام'), date, 'wide')),
+  ], () => {
+    const lines = rows.map((r) => ({ item: r.item, back: Math.floor(Number(r.backIn.value)) || 0, bad: Math.floor(Number(r.badIn.value)) || 0, left: r.left }));
+    if (lines.some((l) => l.back < 0 || l.bad < 0 || l.back + l.bad > l.left)) { toast(t('الراجع والتالف أكثر من الباقي')); return false; }
+    const got = lines.filter((l) => l.back + l.bad > 0).map(({ item, back, bad }) => ({ item, back, bad }));
+    if (!got.length) { toast(t('أدخل كمية واحدة على الأقل')); return false; }
+    const id = uid();
+    const dest = send.source === 'store' ? 'store' : to.value;
+    db.washes.push({ id, kind: 'receive', batch: send.id, to: dest, date: date.value, lines: got });
+    if (dest === 'store') {
+      db.moves.push(...got.filter((l) => l.back).map((l, i) => ({ id: uid(), item: l.item, type: 'back', qty: l.back, date: date.value, ts: Date.now() + i, base: '', note: send.note, req: '', wash: id })));
+    }
+    save();
+    toast(t('سُجّلت العملية'));
+  }, t('تأكيد الاستلام'));
+}
+
+function deleteBatch(send) {
+  if (!confirm(t('حذف هذه الدفعة مع استلاماتها وحركاتها في المخزن؟'))) return;
+  const ids = new Set(db.washes.filter((w) => w.id === send.id || w.batch === send.id).map((w) => w.id));
+  const moves = db.moves.filter((m) => !ids.has(m.wash));
+  if (!allowedChange(db.moves, moves)) return toast(t('لا يمكن الحذف: الرصيد سيصبح سالباً'));
+  db.moves = moves;
+  db.washes = db.washes.filter((w) => !ids.has(w.id));
+  save();
+  render();
+}
+
+function batchCard(send) {
+  const { lines, open } = batchStatus(send, db.washes);
+  const title = [sourceName(send.source), send.base && multiBase() && baseName(send.base)].filter(Boolean).join(' — ');
+  const days = Math.round((Date.parse(today()) - Date.parse(send.date)) / 86400000);
+  const slip = [t`وصل مغسلة — ${send.date} — ${title}`, send.rooms && t`الغرف: ${send.rooms}`, ...lines.map((l) => `${itemName(l.item)}: ${l.sent}`), send.note].filter(Boolean).join('\n');
+  return h('div', { class: `panel card${open && days >= 7 ? ' urgent' : ''}` },
+    h('div', null, h('strong', null, title), h('small', null, [send.date, open && age(send.date), send.note].filter(Boolean).join(' · '))),
+    send.rooms && h('p', { class: 'hint' }, t`الغرف: ${send.rooms}`),
+    table([t('الصنف'), t('أُرسل'), t('رجع'), t('تالف أو مفقود'), t('الباقي')], lines.map((l) => [itemName(l.item), l.sent, l.back, l.bad || '—', l.left])),
+    h('div', { class: 'row tools' },
+      open && btn(t('استلام'), () => receiveWash(send), 'primary'),
+      btn(t('نسخ الوصل'), () => copyText(slip)),
+      btn(t('حذف'), () => deleteBatch(send), 'danger')));
+}
+
+function laundryView() {
+  const sends = db.washes.filter((w) => w.kind === 'send').sort((a, b) => a.date.localeCompare(b.date));
+  const open = sends.filter((w) => batchStatus(w, db.washes).open);
+  const closed = sends.filter((w) => !open.includes(w)).reverse();
+  const washing = inLaundry(db.washes);
+  const month = today().slice(0, 7);
+  const lost = {};
+  for (const r of db.washes) if (r.kind === 'receive' && r.date.startsWith(month)) for (const l of r.lines) if (l.bad) lost[l.item] = (lost[l.item] ?? 0) + l.bad;
+  const waiting = db.items.filter((i) => washing.store[i.id] || washing.rooms[i.id]);
+  return [
+    h('div', { class: 'row tools' }, btn(t('+ من المخزن'), () => sendWash('store'), 'primary'), btn(t('+ من الغرف'), () => sendWash('rooms'), 'primary')),
+    waiting.length > 0 && panel(t('في المغسلة الآن'), table([t('الصنف'), t('من المخزن'), t('من الغرف'), t('المجموع')],
+      waiting.map((i) => [t(i.name), washing.store[i.id] ?? 0, washing.rooms[i.id] ?? 0, (washing.store[i.id] ?? 0) + (washing.rooms[i.id] ?? 0)]))),
+    Object.keys(lost).length > 0 && h('p', { class: 'alert' }, t`تالف أو مفقود هذا الشهر: ${Object.entries(lost).map(([id, n]) => `${itemName(id)} ×${n}`).join(t('، '))}`),
+    ...open.map(batchCard),
+    !open.length && emptyNote(t('لا يوجد شيء في المغسلة')),
+    closed.length > 0 && fold('washed', t`الدفعات المستلمة (${closed.length})`, closed.slice(0, 30).map(batchCard)),
+    sends.length > 0 && btn(t('تصدير سجل المغسلة'), () => exportCsv('laundry', [[t('التاريخ'), t('المصدر'), t('القاعدة'), t('الغرف'), t('الصنف'), t('أُرسل'), t('رجع'), t('تالف أو مفقود'), t('الباقي'), t('ملاحظة')],
+      ...sends.flatMap((w) => batchStatus(w, db.washes).lines.map((l) => [w.date, sourceName(w.source), w.base ? baseName(w.base) : '', w.rooms, itemName(l.item), l.sent, l.back, l.bad, l.left, w.note]))]), 'ghost block'),
+  ];
+}
+
 // ---------- تقرير اليوم ----------
 // بلا أسماء المقيمين: التقرير يخرج من التطبيق
 function reportText() {
@@ -662,11 +779,14 @@ function reportText() {
     const requests = db.requests.filter((q) => q.base === base.id && q.status === 'pending');
     if (requests.length) lines.push(t`طلبات منتظرة (${requests.length}):`, ...requests.map((q) => `- ${q.label}: ${linesText(q)}`));
   }
-  const { balance, laundry } = stock(db.moves);
+  const { balance } = stock(db.moves);
   const low = lowItems();
   if (low.length) lines.push('', t`أصناف قاربت على النفاد: ${low.map((i) => `${t(i.name)} (${balance[i.id] ?? 0})`).join(t('، '))}`);
-  const washing = db.items.filter((i) => laundry[i.id] > 0);
-  if (washing.length) lines.push(t`في المغسلة: ${washing.map((i) => `${t(i.name)} ×${laundry[i.id]}`).join(t('، '))}`);
+  const washing = inLaundry(db.washes);
+  for (const [source, label] of [['store', t('في المغسلة من المخزن')], ['rooms', t('في المغسلة من الغرف')]]) {
+    const list = db.items.filter((i) => washing[source][i.id]).map((i) => `${t(i.name)} ×${washing[source][i.id]}`);
+    if (list.length) lines.push(`${label}: ${list.join(t('، '))}`);
+  }
   return lines.join('\n');
 }
 
@@ -694,7 +814,7 @@ async function restore(e) {
   e.target.value = '';
   if (!file) return;
   let data;
-  try { data = JSON.parse(await file.text()); } catch { data = null; }
+  try { data = upgrade(JSON.parse(await file.text())); } catch { data = null; }
   if (!isValidState(data)) return toast(t('الملف ليس نسخة احتياطية صالحة'));
   if (!confirm(t`استبدال كل البيانات الحالية (${db.rooms.length} غرفة) بالنسخة (${data.rooms.length} غرفة)${config ? t(' على كل الأجهزة') : ''}؟`)) return;
   db = data;
@@ -932,7 +1052,7 @@ $('printBtn').addEventListener('click', () => window.print());
 // تعديل في نافذة أخرى للتطبيق: نعتمد أحدث البيانات بدل الكتابة فوقها
 window.addEventListener('storage', (e) => {
   if (config || e.key !== KEY) return;
-  const next = load(KEY);
+  const next = upgrade(load(KEY));
   if (!isValidState(next)) return;
   db = next;
   $('dialog').close();
